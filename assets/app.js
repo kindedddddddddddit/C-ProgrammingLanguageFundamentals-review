@@ -85,7 +85,7 @@
       <section class="hero">
         <p class="hero-eyebrow">Programming Language Basics / C++</p>
         <h1>C++ 程序设计语言基础 · 考点复习簿</h1>
-        <p>把十章课件拆成可检索的考点：先看结论与代码，再对照陷阱提醒，最后用随堂测验自查。整册按“基本知识 → 编程技能 → 刨根问底”三层组织，与课件章节一一对应。</p>
+        <p>把十份课件拆成 ${CHAPTERS.length} 章可检索的考点：先看结论与代码，再对照陷阱提醒，最后用随堂测验自查。整册按“基本知识 → 编程技能 → 刨根问底”三层组织，与课件章节一一对应。</p>
         <div class="hero-stats">
           <div class="hero-stat"><b>${CHAPTERS.length}</b><span>章课件</span></div>
           <div class="hero-stat"><b>${totalTopics}</b><span>个考点</span></div>
