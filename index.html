@@ -17,7 +17,7 @@
     })();
   </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23102a35'/%3E%3Ctext x='16' y='22' font-family='Menlo,monospace' font-size='13' font-weight='700' fill='%238fd8c8' text-anchor='middle'%3EC%2B%2B%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/style.css?v=4">
+  <link rel="stylesheet" href="assets/style.css?v=5">
   <script defer src="data/ch1-2.js?v=1"></script>
   <script defer src="data/ch3-4.js?v=1"></script>
   <script defer src="data/ch5-6.js?v=1"></script>
@@ -25,7 +25,7 @@
   <script defer src="data/examples.js?v=1"></script>
   <script defer src="data/exam.js?v=2"></script>
   <script defer src="data/quiz.js?v=1"></script>
-  <script defer src="assets/app.js?v=4"></script>
+  <script defer src="assets/app.js?v=5"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
@@ -51,8 +51,9 @@
           <span class="search-label">搜索考点</span>
           <kbd>/</kbd>
         </button>
-        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换深浅色主题" title="切换浅色 / 深色主题">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="切换到深色主题" title="切换浅色 / 深色主题">
           <span class="theme-icon" aria-hidden="true">☾</span>
+          <span class="theme-label" aria-hidden="true">深色</span>
         </button>
         <button class="menu-toggle" id="menu-toggle" type="button" aria-label="打开目录" aria-expanded="false">
           <span aria-hidden="true">≡</span>

@@ -1112,13 +1112,25 @@
     }
   });
 
+  function syncThemeUi() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const btn = document.getElementById('theme-toggle');
+    if (!btn) return;
+    const icon = btn.querySelector('.theme-icon');
+    const label = btn.querySelector('.theme-label');
+    if (icon) icon.textContent = dark ? '☀' : '☾';
+    if (label) label.textContent = dark ? '浅色' : '深色';
+    btn.setAttribute('aria-pressed', String(dark));
+    btn.setAttribute('aria-label', dark ? '切换到浅色主题' : '切换到深色主题');
+    btn.title = dark ? '当前深色，点击切到浅色' : '当前浅色，点击切到深色';
+  }
+
   document.getElementById('theme-toggle').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme === 'dark';
     if (dark) delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = 'dark';
     try { localStorage.setItem('cpp-review-theme', dark ? 'light' : 'dark'); } catch (err) {}
-    const icon = document.querySelector('.theme-icon');
-    if (icon) icon.textContent = dark ? '☾' : '☀';
+    syncThemeUi();
   });
 
   menuToggle.addEventListener('click', () => {
@@ -1173,7 +1185,6 @@
 
   /* ---------------- 启动 ---------------- */
   buildSidebar();
-  const icon = document.querySelector('.theme-icon');
-  if (icon) icon.textContent = document.documentElement.dataset.theme === 'dark' ? '☀' : '☾';
+  syncThemeUi();
   route();
 })();
