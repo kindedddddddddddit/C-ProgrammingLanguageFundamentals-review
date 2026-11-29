@@ -1,6 +1,7 @@
 /* ============================================================
    C++ 复习簿 · 前端逻辑
    数据来自 data/*.js：CPP_CHAPTERS / CPP_EXAMPLES / CPP_QUIZ
+   路由：#home | #topics | #c-<章> | #t-<节> | #examples | #x-<章> | #e-<例> | #quiz
    ============================================================ */
 (function () {
   'use strict';
@@ -21,8 +22,8 @@
     view: 'home',
     quizChapter: 'all',
     answers: new Map(),   // quiz id -> chosen option index
-    rendered: new Set(),  // 已渲染视图缓存
-    currentChapter: null
+    currentChapter: null,
+    currentTopic: null
   };
 
   /* ---------------- 小工具 ---------------- */
@@ -36,7 +37,129 @@
     return (d.textContent || '').replace(/\s+/g, ' ').trim();
   };
 
+  const clip = (text, n) => (text.length > n ? text.slice(0, n) + '…' : text);
+
   const totalTopics = CHAPTERS.reduce((n, c) => n + c.topics.length, 0);
+  const flatTopics = [];
+  CHAPTERS.forEach((ch) => ch.topics.forEach((t) => flatTopics.push({ ch, t })));
+
+  const findChapter = (id) => CHAPTERS.find((c) => c.id === id);
+  const findTopic = (id) => {
+    for (const ch of CHAPTERS) {
+      const t = ch.topics.find((x) => x.id === id);
+      if (t) return { ch, t };
+    }
+    return null;
+  };
+  const chapterOfExample = (e) => findChapter(e.chapter) || CHAPTERS[0];
+
+  /* ---------------- 代码高亮（VS Code Dark+ 配色） ---------------- */
+  const KW = new Set(['if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break',
+    'continue', 'return', 'goto', 'try', 'catch', 'throw', 'new', 'delete', 'sizeof',
+    'operator', 'using', 'namespace', 'template', 'typename', 'this', 'true', 'false',
+    'nullptr', 'NULL', 'and', 'or', 'not']);
+  const TYPE = new Set(['int', 'char', 'float', 'double', 'void', 'bool', 'long', 'short',
+    'signed', 'unsigned', 'const', 'static', 'extern', 'register', 'volatile', 'inline',
+    'class', 'struct', 'union', 'enum', 'public', 'private', 'protected', 'virtual',
+    'friend', 'explicit', 'auto', 'typedef', 'mutable', 'constexpr', 'wchar_t', 'size_t']);
+
+  function highlightCode(src) {
+    let out = '';
+    let i = 0;
+    const n = src.length;
+    const push = (cls, text) => {
+      out += cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text);
+    };
+
+    while (i < n) {
+      const ch = src[i];
+      const next = src[i + 1];
+
+      // 行注释
+      if (ch === '/' && next === '/') {
+        let j = src.indexOf('\n', i);
+        if (j < 0) j = n;
+        push('t-cmt', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      // 块注释
+      if (ch === '/' && next === '*') {
+        let j = src.indexOf('*/', i + 2);
+        j = j < 0 ? n : j + 2;
+        push('t-cmt', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      // 预处理指令（行首 #）
+      if (ch === '#') {
+        const lineStart = src.lastIndexOf('\n', i - 1) + 1;
+        if (/^\s*$/.test(src.slice(lineStart, i))) {
+          let j = src.indexOf('\n', i);
+          if (j < 0) j = n;
+          const line = src.slice(i, j);
+          // #include <...> 里的尖括号内容不算标签
+          push('t-pre', line);
+          i = j;
+          continue;
+        }
+      }
+      // 字符串 / 字符
+      if (ch === '"' || ch === "'") {
+        let j = i + 1;
+        while (j < n) {
+          if (src[j] === '\\') { j += 2; continue; }
+          if (src[j] === ch) { j++; break; }
+          if (src[j] === '\n') break;
+          j++;
+        }
+        push('t-str', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      // 数字
+      if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(next || ''))) {
+        let j = i;
+        while (j < n && /[0-9a-fA-FxX.]/.test(src[j])) {
+          // 允许 0x1F、1e5、1.5f
+          if ((src[j] === 'e' || src[j] === 'E') && /[+-]/.test(src[j + 1] || '')) j++;
+          j++;
+        }
+        push('t-num', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      // 标识符
+      if (/[A-Za-z_]/.test(ch)) {
+        let j = i;
+        while (j < n && /[A-Za-z0-9_]/.test(src[j])) j++;
+        const word = src.slice(i, j);
+        let k = j;
+        while (k < n && (src[k] === ' ' || src[k] === '\t')) k++;
+        if (KW.has(word)) push('t-kw', word);
+        else if (TYPE.has(word)) push('t-type', word);
+        else if (src[k] === '(') push('t-fn', word);
+        else push('t-var', word);
+        i = j;
+        continue;
+      }
+      // 其它字符原样输出（合并连续空白与符号，减少 span 数量）
+      let j = i + 1;
+      while (j < n && !/[A-Za-z0-9_"'#]/.test(src[j]) && src[j] !== '/' ) j++;
+      push(null, src.slice(i, j));
+      i = j;
+    }
+    return out;
+  }
+
+  function applyHighlight(root) {
+    root.querySelectorAll('pre.code > code').forEach((code) => {
+      if (code.dataset.hl === '1') return;
+      const src = code.textContent.replace(/\t/g, '    ');
+      code.innerHTML = highlightCode(src);
+      code.dataset.hl = '1';
+    });
+  }
 
   /* ---------------- 侧栏目录 ---------------- */
   function buildSidebar() {
@@ -50,8 +173,10 @@
         </div>
       </div>`).join('');
 
-    document.getElementById('count-examples').textContent = EXAMPLES.length;
-    document.getElementById('count-quiz').textContent = QUIZ.length;
+    const ce = document.getElementById('count-examples');
+    const cq = document.getElementById('count-quiz');
+    if (ce) ce.textContent = EXAMPLES.length;
+    if (cq) cq.textContent = QUIZ.length;
   }
 
   function openGroup(chapterId) {
@@ -69,6 +194,31 @@
     state.currentChapter = chapterId;
   }
 
+  function markTopic(topicId) {
+    chapterNav.querySelectorAll('[data-topic-link]').forEach((a) => {
+      if (a.dataset.topicLink === topicId) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    });
+    state.currentTopic = topicId;
+  }
+
+  /* ---------------- 面包屑 / 翻页 ---------------- */
+  function crumb(parts) {
+    return `<nav class="crumb" aria-label="位置">${parts.map((p, i) => {
+      const sep = i ? '<span class="crumb-sep">/</span>' : '';
+      return sep + (p.href
+        ? `<a href="${p.href}">${esc(p.label)}</a>`
+        : `<span aria-current="page">${esc(p.label)}</span>`);
+    }).join('')}</nav>`;
+  }
+
+  function pager(prev, next) {
+    return `<div class="pager">
+      ${prev ? `<a class="pg prev" href="${prev.href}"><span>上一节</span><b>${esc(prev.label)}</b></a>` : '<span class="pg is-empty"></span>'}
+      ${next ? `<a class="pg next" href="${next.href}"><span>下一节</span><b>${esc(next.label)}</b></a>` : '<span class="pg is-empty"></span>'}
+    </div>`;
+  }
+
   /* ---------------- 首页 ---------------- */
   function renderHome() {
     const chapterCards = CHAPTERS.map((ch) => `
@@ -81,17 +231,20 @@
         <span class="cc-foot">${ch.topics.length} 个考点 · ${esc(ch.topics[0].title)} 起</span>
       </a>`).join('');
 
+    const examCount = EXAMPLES.filter((e) => e.kind === 'exam').length;
+
     main.innerHTML = `
       <section class="hero">
         <p class="hero-eyebrow">Programming Language Basics / C++</p>
         <h1>C++ 程序设计语言基础 · 考点复习簿</h1>
-        <p>把十份课件拆成 ${CHAPTERS.length} 章可检索的考点：先看结论与代码，再对照陷阱提醒，最后用随堂测验自查。整册按“基本知识 → 编程技能 → 刨根问底”三层组织，与课件章节一一对应。</p>
+        <p>把课件拆成 ${CHAPTERS.length} 章、${totalTopics} 个独立考点的短页面：一次只读一节，看完就用例题和自测验收。整册按“基本知识 → 编程技能 → 刨根问底”三层组织，与课件章节一一对应。</p>
         <div class="hero-stats">
-          <div class="hero-stat"><b>${CHAPTERS.length}</b><span>章课件</span></div>
+          <div class="hero-stat"><b>${CHAPTERS.length}</b><span>章</span></div>
           <div class="hero-stat"><b>${totalTopics}</b><span>个考点</span></div>
           <div class="hero-stat"><b>${EXAMPLES.length}</b><span>道例题</span></div>
           <div class="hero-stat"><b>${QUIZ.length}</b><span>道自测</span></div>
         </div>
+        ${examCount ? `<p class="hero-note">其中 ${examCount} 道来自历年期末真题（答案取自卷面，仅保留辨读清晰的题目）。</p>` : ''}
       </section>
 
       <div class="section-head">
@@ -102,12 +255,12 @@
         <a class="route-card" href="#topics">
           <span class="route-kicker">01 / NOTES</span>
           <b>从头过一遍考点</b>
-          <p>按章顺序读，每页含结论、对照表和常见错误。</p>
+          <p>一章一页、一节一页，每页只讲一个知识点。</p>
         </a>
         <a class="route-card" href="#examples">
           <span class="route-kicker">02 / EXAMPLES</span>
           <b>看例题学写法</b>
-          <p>先自己判断输出，再展开思路与逐行解释。</p>
+          <p>课件示例 + 历年真题，先自己判断再展开。</p>
         </a>
         <a class="route-card" href="#quiz">
           <span class="route-kicker">03 / QUIZ</span>
@@ -123,7 +276,7 @@
 
       <div class="section-head">
         <h2>章节索引</h2>
-        <span class="section-note">完整覆盖 10 份课件</span>
+        <span class="section-note">每章点进去是该章考点目录</span>
       </div>
       <div class="chapter-board">${chapterCards}</div>
 
@@ -142,76 +295,165 @@
       </div>`;
   }
 
-  /* ---------------- 考点笔记 ---------------- */
+  /* ---------------- 考点：总览 ---------------- */
   function renderTopics() {
-    const sections = CHAPTERS.map((ch) => `
-      <section class="chapter-section" id="c-${ch.id}" data-chapter-section="${ch.id}">
-        <div class="chapter-head">
-          <div class="ch-kicker">第 ${esc(ch.no)} 章 · ${ch.topics.length} 个考点</div>
-          <h1>${esc(ch.title)}</h1>
-          <p>${esc(ch.summary)}</p>
+    const cards = CHAPTERS.map((ch) => `
+      <a class="chapter-card" href="#c-${ch.id}">
+        <div class="cc-top">
+          <span class="cc-no">${esc(ch.no)}</span>
+          <h3>${esc(ch.title)}</h3>
         </div>
-        ${ch.topics.map((t) => `
-          <article class="topic" id="t-${t.id}">
-            <div class="topic-head">
-              <span class="topic-no">${esc(t.no)}</span>
-              <h3>${esc(t.title)}</h3>
-              <div class="topics-tags">${(t.tags || []).map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</div>
-            </div>
-            <div class="topic-body">${t.html}</div>
-          </article>`).join('')}
-      </section>`).join('');
+        <p>${esc(ch.summary)}</p>
+        <ol class="cc-list">
+          ${ch.topics.slice(0, 3).map((t) => `<li>${esc(t.no)} ${esc(t.title)}</li>`).join('')}
+          ${ch.topics.length > 3 ? `<li class="more">… 还有 ${ch.topics.length - 3} 个考点</li>` : ''}
+        </ol>
+        <span class="cc-foot">${ch.topics.length} 个考点</span>
+      </a>`).join('');
 
-    main.innerHTML = sections;
-    observeChapters();
+    main.innerHTML = `
+      <div class="chapter-head">
+        <div class="ch-kicker">NOTES · ${CHAPTERS.length} 章 ${totalTopics} 节</div>
+        <h1>考点笔记</h1>
+        <p>每章下按节拆分，点进任意一节就能看到完整讲解、对照表和常见错误。左侧目录可以随时跳转。</p>
+      </div>
+      <div class="chapter-board">${cards}</div>`;
   }
 
-  let chapterObserver = null;
-  function observeChapters() {
-    if (chapterObserver) chapterObserver.disconnect();
-    if (!('IntersectionObserver' in window)) return;
-    chapterObserver = new IntersectionObserver((entries) => {
-      const visible = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-      if (visible.length) markChapter(visible[0].target.dataset.chapterSection);
-    }, { rootMargin: '-84px 0px -70% 0px', threshold: 0 });
-    main.querySelectorAll('[data-chapter-section]').forEach((el) => chapterObserver.observe(el));
-  }
+  /* ---------------- 考点：单章目录 ---------------- */
+  function renderChapter(chId) {
+    const idx = CHAPTERS.findIndex((c) => c.id === chId);
+    const ch = CHAPTERS[idx];
+    if (!ch) { renderTopics(); return; }
+    const prevCh = CHAPTERS[idx - 1];
+    const nextCh = CHAPTERS[idx + 1];
 
-  /* ---------------- 例题库 ---------------- */
-  function renderExamples() {
-    const groups = CHAPTERS.map((ch) => {
-      const list = EXAMPLES.filter((e) => e.chapter === ch.id);
-      if (!list.length) return '';
+    const rows = ch.topics.map((t) => {
+      const desc = clip(plain(t.html), 88);
       return `
-        <div class="section-head">
-          <h2>${esc(ch.no)} · ${esc(ch.title)}</h2>
-          <span class="section-note">${list.length} 道</span>
+        <a class="topic-row" href="#t-${t.id}" id="c-${ch.id}-${t.id}">
+          <span class="tr-no">${esc(t.no)}</span>
+          <span class="tr-main">
+            <b>${esc(t.title)}</b>
+            <em>${esc(desc)}</em>
+          </span>
+          <span class="tr-tags">${(t.tags || []).map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</span>
+          <span class="tr-go" aria-hidden="true">→</span>
+        </a>`;
+    }).join('');
+
+    main.innerHTML = `
+      ${crumb([{ label: '考点笔记', href: '#topics' }, { label: `第 ${ch.no} 章 ${ch.title}` }])}
+      <div class="chapter-head">
+        <div class="ch-kicker">第 ${esc(ch.no)} 章 · ${ch.topics.length} 个考点</div>
+        <h1>${esc(ch.title)}</h1>
+        <p>${esc(ch.summary)}</p>
+      </div>
+      <div class="topic-index">${rows}</div>
+      <div class="pager">
+        ${prevCh ? `<a class="pg prev" href="#c-${prevCh.id}"><span>上一章</span><b>${esc(prevCh.no)} ${esc(prevCh.title)}</b></a>` : '<span class="pg is-empty"></span>'}
+        ${nextCh ? `<a class="pg next" href="#c-${nextCh.id}"><span>下一章</span><b>${esc(nextCh.no)} ${esc(nextCh.title)}</b></a>` : '<span class="pg is-empty"></span>'}
+      </div>`;
+    applyHighlight(main);
+  }
+
+  /* ---------------- 考点：单节 ---------------- */
+  function renderTopic(topicId) {
+    const found = findTopic(topicId);
+    if (!found) { renderTopics(); return; }
+    const { ch, t } = found;
+    const pos = flatTopics.findIndex((x) => x.t.id === topicId);
+    const prev = flatTopics[pos - 1];
+    const next = flatTopics[pos + 1];
+
+    main.innerHTML = `
+      ${crumb([
+        { label: '考点笔记', href: '#topics' },
+        { label: `第 ${ch.no} 章 ${ch.title}`, href: `#c-${ch.id}` },
+        { label: t.no }
+      ])}
+      <article class="topic topic-solo" id="t-${t.id}">
+        <div class="topic-head">
+          <span class="topic-no">${esc(t.no)}</span>
+          <h1>${esc(t.title)}</h1>
+          <div class="topics-tags">${(t.tags || []).map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</div>
         </div>
-        ${list.map((e) => `
-          <article class="example" id="e-${e.id}">
-            <div class="example-head">
-              <span class="ex-no">${esc(e.no)}</span>
-              <h3>${esc(e.title)}</h3>
-            </div>
-            <div class="example-body">
-              <div class="example-q">${e.question}</div>
-              <details>
-                <summary>展开思路与答案</summary>
-                <div class="answer">${e.answer}</div>
-              </details>
-            </div>
-          </article>`).join('')}`;
+        <div class="topic-body">${t.html}</div>
+      </article>
+      ${pager(
+        prev ? { href: `#t-${prev.t.id}`, label: `${prev.t.no} ${prev.t.title}` } : null,
+        next ? { href: `#t-${next.t.id}`, label: `${next.t.no} ${next.t.title}` } : null
+      )}
+      <p class="back-chapter"><a href="#c-${ch.id}">← 返回第 ${esc(ch.no)} 章目录</a></p>`;
+    applyHighlight(main);
+    markChapter(ch.id);
+    markTopic(t.id);
+  }
+
+  /* ---------------- 例题：总览 ---------------- */
+  function renderExamples() {
+    const cards = CHAPTERS.map((ch) => {
+      const list = EXAMPLES.filter((e) => e.chapter === ch.id);
+      const real = list.filter((e) => e.kind === 'exam').length;
+      return `
+        <a class="chapter-card" href="#x-${ch.id}">
+          <div class="cc-top">
+            <span class="cc-no">${esc(ch.no)}</span>
+            <h3>${esc(ch.title)}</h3>
+          </div>
+          <p>${real ? `含 ${real} 道历年真题` : '课件示例题'}</p>
+          <span class="cc-foot">${list.length} 道例题</span>
+        </a>`;
     }).join('');
 
     main.innerHTML = `
       <div class="chapter-head">
         <div class="ch-kicker">EXAMPLES · ${EXAMPLES.length} 道</div>
         <h1>例题库</h1>
-        <p>全部来自课件里的课堂示例与“读程序写结果”练习。先自己算一遍，再展开核对。</p>
+        <p>按章分页，每章一页。课件示例与历年期末考试真题混排，题下都标了出处；先自己算一遍，再展开核对。</p>
       </div>
-      ${groups}`;
+      <div class="chapter-board">${cards}</div>`;
+  }
+
+  /* ---------------- 例题：单章 ---------------- */
+  function renderChapterExamples(chId) {
+    const idx = CHAPTERS.findIndex((c) => c.id === chId);
+    const ch = CHAPTERS[idx];
+    if (!ch) { renderExamples(); return; }
+    const list = EXAMPLES.filter((e) => e.chapter === ch.id);
+    const prevCh = CHAPTERS[idx - 1];
+    const nextCh = CHAPTERS[idx + 1];
+
+    const cards = list.map((e) => `
+      <article class="example" id="e-${e.id}">
+        <div class="example-head">
+          <span class="ex-no">${esc(e.no)}</span>
+          <h3>${esc(e.title)}</h3>
+        </div>
+        ${e.source ? `<div class="ex-source">${esc(e.source)}</div>` : ''}
+        <div class="example-body">
+          <div class="example-q">${e.question}</div>
+          <details>
+            <summary>${e.kind === 'exam' ? '展开答案' : '展开思路与答案'}</summary>
+            <div class="answer">${e.answer}</div>
+          </details>
+        </div>
+      </article>`).join('');
+
+    main.innerHTML = `
+      ${crumb([{ label: '例题库', href: '#examples' }, { label: `第 ${ch.no} 章 ${ch.title}` }])}
+      <div class="chapter-head">
+        <div class="ch-kicker">第 ${esc(ch.no)} 章 · ${list.length} 道</div>
+        <h1>${esc(ch.title)}</h1>
+        <p>${esc(ch.summary)}</p>
+      </div>
+      ${cards || '<p class="search-empty">这一章还没有例题。</p>'}
+      <div class="pager">
+        ${prevCh ? `<a class="pg prev" href="#x-${prevCh.id}"><span>上一章</span><b>${esc(prevCh.no)} ${esc(prevCh.title)}</b></a>` : '<span class="pg is-empty"></span>'}
+        ${nextCh ? `<a class="pg next" href="#x-${nextCh.id}"><span>下一章</span><b>${esc(nextCh.no)} ${esc(nextCh.title)}</b></a>` : '<span class="pg is-empty"></span>'}
+      </div>`;
+    applyHighlight(main);
+    markChapter(ch.id);
   }
 
   /* ---------------- 随堂测验 ---------------- */
@@ -261,6 +503,7 @@
       if (state.answers.has(q.id)) paintQuestion(q, state.answers.get(q.id), false);
     });
     updateScore();
+    if (state.quizChapter !== 'all') markChapter(state.quizChapter);
   }
 
   function paintQuestion(q, chosen, animate) {
@@ -307,8 +550,9 @@
       }));
     });
     EXAMPLES.forEach((e) => items.push({
-      kind: '例题', title: `${e.no} ${e.title}`, href: `#e-${e.id}`,
-      meta: '例题库', text: `${plain(e.question)} ${plain(e.answer)}`
+      kind: e.kind === 'exam' ? '真题' : '例题', title: `${e.no} ${e.title}`,
+      href: `#e-${e.id}`,
+      meta: e.source || '例题库', text: `${plain(e.question)} ${plain(e.answer)}`
     }));
     QUIZ.forEach((q) => {
       const ch = CHAPTERS.find((c) => c.id === q.chapter);
@@ -386,63 +630,52 @@
     });
   }
 
-  function ensureView(view) {
-    if (state.rendered.has(view)) return;
-    if (view === 'home') renderHome();
-    if (view === 'topics') renderTopics();
-    if (view === 'examples') renderExamples();
-    if (view === 'quiz') renderQuiz();
-    state.rendered.add(view);
-  }
-
-  function scrollToTarget(el) {
-    if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - 76;
-    // 距离很远时直接跳，避免长距离平滑滚动让人等
-    const behavior = Math.abs(top - window.scrollY) > 1800 ? 'auto' : 'smooth';
-    window.scrollTo({ top, behavior });
-  }
-
-  let suppressScroll = false;
-
   function route() {
     const hash = decodeURIComponent(location.hash.replace(/^#/, ''));
-    let view = 'home';
-    let target = null;
+    let scrollTarget = null;
 
-    if (hash === 'topics' || hash === 'examples' || hash === 'quiz') view = hash;
-    else if (/^c-/.test(hash)) { view = 'topics'; target = hash; }
-    else if (/^t-/.test(hash)) { view = 'topics'; target = hash; }
-    else if (/^e-/.test(hash)) { view = 'examples'; target = hash; }
-    else if (/^q-/.test(hash)) { view = 'quiz'; target = hash; }
-
-    state.view = view;
-    setTab(view);
-
-    // 视图未变且没有目标：保持现状
-    if (!state.rendered.has(view)) {
-      ensureView(view);
-      if (view === 'topics') markChapter(target && target.startsWith('c-') ? target.slice(2) : (CHAPTERS[0] && CHAPTERS[0].id));
+    if (hash === 'topics') { state.view = 'topics'; renderTopics(); }
+    else if (/^c-(ch\d+)$/.test(hash)) { state.view = 'topics'; renderChapter(RegExp.$1); }
+    else if (/^t-/.test(hash)) { state.view = 'topics'; renderTopic(hash.slice(2)); }
+    else if (hash === 'examples') { state.view = 'examples'; renderExamples(); }
+    else if (/^x-(ch\d+)$/.test(hash)) { state.view = 'examples'; renderChapterExamples(RegExp.$1); }
+    else if (/^e-/.test(hash)) {
+      state.view = 'examples';
+      const ex = EXAMPLES.find((x) => x.id === hash.slice(2));
+      renderChapterExamples(ex ? ex.chapter : CHAPTERS[0].id);
+      scrollTarget = hash;
     }
+    else if (hash === 'quiz') { state.view = 'quiz'; renderQuiz(); }
+    else if (/^q-/.test(hash)) { state.view = 'quiz'; renderQuiz(); scrollTarget = hash; }
+    else { state.view = 'home'; renderHome(); }
 
-    if (view === 'topics') {
-      if (target && target.startsWith('c-')) markChapter(target.slice(2));
-    }
+    setTab(state.view);
 
-    if (target) {
-      // 等内容插入并完成布局后再定位：两次 rAF 保证元素已有尺寸
+    if (scrollTarget) {
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        const el = document.getElementById(target);
+        const el = document.getElementById(scrollTarget);
         if (!el) return;
-        if (el.tagName === 'ARTICLE' || el.classList.contains('chapter-section')) scrollToTarget(el);
-        else el.scrollIntoView();
+        const top = el.getBoundingClientRect().top + window.scrollY - 76;
+        window.scrollTo({ top, behavior: 'auto' });
         el.classList.add('is-flash');
         setTimeout(() => el.classList.remove('is-flash'), 1400);
+        const det = el.querySelector('details');
+        if (det) det.open = true;
       }));
-    } else if (!suppressScroll) {
+    } else {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-    suppressScroll = false;
+
+    if (state.view === 'topics' && !/^[ct]-/.test(hash)) {
+      // 总览页不高亮具体章
+      chapterNav.querySelectorAll('[data-chapter-link]').forEach((a) => a.removeAttribute('aria-current'));
+      markTopic(null);
+    }
+    if (state.view === 'examples' && !/^[xe]-/.test(hash)) {
+      chapterNav.querySelectorAll('[data-chapter-link]').forEach((a) => a.removeAttribute('aria-current'));
+      markTopic(null);
+    }
+
     sidebar.classList.remove('is-open');
     menuToggle.setAttribute('aria-expanded', 'false');
   }
@@ -452,16 +685,14 @@
     const quizChip = e.target.closest('[data-quiz-chapter]');
     if (quizChip) {
       state.quizChapter = quizChip.dataset.quizChapter;
-      state.rendered.delete('quiz');
-      ensureView('quiz');
+      renderQuiz();
       return;
     }
 
     const reset = e.target.closest('#quiz-reset');
     if (reset) {
       quizSet().forEach((q) => state.answers.delete(q.id));
-      state.rendered.delete('quiz');
-      ensureView('quiz');
+      renderQuiz();
       return;
     }
 
@@ -478,14 +709,12 @@
     const hit = e.target.closest('[data-search-hit]');
     if (hit) {
       searchDialog.close();
-      // 让 hashchange 生效；若目标相同则手动路由
       setTimeout(() => {
         if (location.hash === hit.getAttribute('href')) route();
       }, 0);
       return;
     }
 
-    // 侧栏目录：点章节时展开该组
     const chLink = e.target.closest('[data-chapter-link]');
     if (chLink) openGroup(chLink.dataset.chapterLink);
 
@@ -530,6 +759,10 @@
       openSearch();
     } else if (e.key === 'Escape' && searchDialog.open) {
       searchDialog.close();
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing && !searchDialog.open) {
+      if (state.view !== 'topics') return;
+      const pg = main.querySelector(e.key === 'ArrowLeft' ? '.pager .pg.prev' : '.pager .pg.next');
+      if (pg && pg.href) location.hash = pg.getAttribute('href');
     }
   });
 
@@ -537,6 +770,5 @@
   buildSidebar();
   const icon = document.querySelector('.theme-icon');
   if (icon) icon.textContent = document.documentElement.dataset.theme === 'dark' ? '☀' : '☾';
-  ensureView('home');
   route();
 })();
