@@ -20,8 +20,7 @@
 
   const state = {
     view: 'home',
-    quizChapter: 'all',
-    answers: new Map(),   // quiz id -> chosen option index
+    quiz: null,           // 当前这一轮测试：{ items, idx, marks, startedAt, finishedAt }
     currentChapter: null,
     currentTopic: null
   };
@@ -176,7 +175,7 @@
     const ce = document.getElementById('count-examples');
     const cq = document.getElementById('count-quiz');
     if (ce) ce.textContent = EXAMPLES.length;
-    if (cq) cq.textContent = QUIZ.length;
+    if (cq) cq.textContent = quizPool().length;
   }
 
   function openGroup(chapterId) {
@@ -242,7 +241,7 @@
           <div class="hero-stat"><b>${CHAPTERS.length}</b><span>章</span></div>
           <div class="hero-stat"><b>${totalTopics}</b><span>个考点</span></div>
           <div class="hero-stat"><b>${EXAMPLES.length}</b><span>道例题</span></div>
-          <div class="hero-stat"><b>${QUIZ.length}</b><span>道自测</span></div>
+          <div class="hero-stat"><b>${quizPool().length}</b><span>道可测</span></div>
         </div>
         ${examCount ? `<p class="hero-note">其中 ${examCount} 道来自历年期末真题（答案取自卷面，仅保留辨读清晰的题目）。</p>` : ''}
       </section>
@@ -264,8 +263,8 @@
         </a>
         <a class="route-card" href="#quiz">
           <span class="route-kicker">03 / QUIZ</span>
-          <b>按章刷选择题</b>
-          <p>选完立刻判分，附错因说明，可重做。</p>
+          <b>随机抽 20 题开测</b>
+          <p>每轮题目都不一样，做完记成绩，可反复测。</p>
         </a>
         <a class="route-card" href="#t-6-6">
           <span class="route-kicker">04 / TRAPS</span>
@@ -456,82 +455,425 @@
     markChapter(ch.id);
   }
 
-  /* ---------------- 随堂测验 ---------------- */
-  function quizSet() {
-    return state.quizChapter === 'all'
-      ? QUIZ
-      : QUIZ.filter((q) => q.chapter === state.quizChapter);
+  /* ---------------- 随堂测验 ----------------
+     每一轮从题库里随机抽 20 道：真题的选择 / 判断 / 填空 + 课件随堂单选。
+     抽题用 Fisher–Yates，随机源优先 crypto.getRandomValues。
+     ------------------------------------------ */
+  const QUIZ_SIZE = 20;
+  const QUIZ_QUOTA = { mcq: 12, tf: 4, fill: 4 };
+  const QUIZ_LABEL = { mcq: '选择题', tf: '判断题', fill: '填空题' };
+  const QUIZ_KEY = 'cpp-review-quiz-history-v1';
+
+  let poolCache = null;
+
+  function quizPool() {
+    if (poolCache) return poolCache;
+    const pool = [];
+    EXAMPLES.forEach((e) => {
+      const z = e.quiz;
+      if (!z) return;
+      pool.push({
+        id: e.id,
+        kind: z.type,
+        chapter: e.chapter,
+        source: e.source || '例题库',
+        // 选择题的选项会单独渲染成按钮，题干里自带的选项列表要摘掉
+        html: e.question.replace(/<ol class="opt-list">[\s\S]*?<\/ol>/g, ''),
+        options: z.options || null,
+        answer: z.answer,
+        explain: ''
+      });
+    });
+    QUIZ.forEach((q) => {
+      pool.push({
+        id: q.id,
+        kind: 'mcq',
+        chapter: q.chapter,
+        source: '课件随堂题',
+        html: /<(p|pre|div|ul|ol)\b/i.test(q.q) ? q.q : `<p>${q.q}</p>`,
+        options: q.options,
+        answer: q.answer,
+        explain: q.explain || ''
+      });
+    });
+    poolCache = pool;
+    return pool;
+  }
+
+  function randInt(n) {
+    const c = window.crypto;
+    if (c && c.getRandomValues && n > 0) {
+      const buf = new Uint32Array(1);
+      const span = Math.floor(4294967296 / n) * n;
+      let x = 0;
+      do { c.getRandomValues(buf); x = buf[0]; } while (x >= span);
+      return x % n;
+    }
+    return Math.floor(Math.random() * n);
+  }
+
+  function shuffled(list) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i -= 1) {
+      const j = randInt(i + 1);
+      const t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function drawQuiz() {
+    const pool = quizPool();
+    const groups = { mcq: [], tf: [], fill: [] };
+    pool.forEach((q) => { (groups[q.kind] || (groups[q.kind] = [])).push(q); });
+    const picks = [];
+    Object.keys(QUIZ_QUOTA).forEach((k) => {
+      picks.push.apply(picks, shuffled(groups[k] || []).slice(0, QUIZ_QUOTA[k]));
+    });
+    if (picks.length < QUIZ_SIZE) {
+      const used = new Set(picks.map((q) => q.id));
+      const rest = shuffled(pool.filter((q) => !used.has(q.id)));
+      picks.push.apply(picks, rest.slice(0, QUIZ_SIZE - picks.length));
+    }
+    return shuffled(picks).slice(0, QUIZ_SIZE);
+  }
+
+  function startQuiz() {
+    const items = drawQuiz();
+    state.quiz = {
+      items,
+      idx: 0,
+      marks: items.map(() => null),
+      startedAt: Date.now(),
+      finishedAt: 0
+    };
+    renderQuiz();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  /* 填空题判分：先做保守归一化，再按「或 / 、/ 括注」拆出可接受答案 */
+  const normText = (s) => String(s == null ? '' : s)
+    .replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/[，。；：、,.;:!?！？"'“”‘’（）()[\]【】<>《》]/g, '')
+    .toLowerCase();
+
+  function acceptSet(ans) {
+    const out = new Set();
+    const add = (s) => { const k = normText(s); if (k) out.add(k); };
+    const raw = String(ans || '');
+    add(raw);
+    const cleaned = raw.replace(/[（(]([^（()）]{2,})[）)]/g,
+      (m, inner) => (/[\u4e00-\u9fa5]{2,}/.test(inner) ? ' ' : m));
+    add(cleaned);
+    [raw, cleaned].forEach((s) => s.split(/或|或者|\/|／|、|;|；/).forEach(add));
+    const m = raw.match(/^(.+?)[（(]([^（()）]+)[）)]$/);
+    if (m) { add(m[1]); add(m[2]); }
+    return out;
+  }
+
+  function judgeQuiz(q, value) {
+    if (q.kind === 'fill') return acceptSet(q.answer).has(normText(value));
+    if (q.kind === 'tf') return value === q.answer;
+    return Number(value) === q.answer;
+  }
+
+  function loadHistory() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(QUIZ_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (err) { return []; }
+  }
+
+  function pushHistory(rec) {
+    const list = loadHistory();
+    list.unshift(rec);
+    try { localStorage.setItem(QUIZ_KEY, JSON.stringify(list.slice(0, 40))); } catch (err) {}
+  }
+
+  function fmtSpan(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const m = Math.floor(s / 60);
+    return m ? `${m} 分 ${String(s % 60).padStart(2, '0')} 秒` : `${s} 秒`;
+  }
+
+  function fmtClock(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function fmtDate(ts) {
+    const d = new Date(ts);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
 
   function renderQuiz() {
-    const chips = [{ id: 'all', label: '全部' }].concat(
-      CHAPTERS.map((ch) => ({ id: ch.id, label: ch.no }))
-    );
-    const list = quizSet();
+    if (!state.quiz) return renderQuizHome();
+    if (state.quiz.finishedAt) return renderQuizResult();
+    return renderQuizQuestion();
+  }
+
+  /* ---- 起始页 ---- */
+  function renderQuizHome() {
+    const pool = quizPool();
+    const count = { mcq: 0, tf: 0, fill: 0 };
+    pool.forEach((q) => { count[q.kind] += 1; });
+    const hist = loadHistory();
+    const rounds = hist.length;
+    const totalScore = hist.reduce((n, h) => n + h.score, 0);
+    const totalQ = hist.reduce((n, h) => n + h.total, 0);
+    const avg = totalQ ? Math.round((totalScore / totalQ) * 100) : 0;
+
+    const rows = hist.slice(0, 10).map((h, i) => {
+      const rate = Math.round((h.score / h.total) * 100);
+      const tone = rate >= 85 ? 'ok' : rate >= 60 ? 'mid' : 'low';
+      return `<li class="hist-row">
+        <span class="hr-no">第 ${rounds - i} 轮</span>
+        <span class="hr-score">${h.score}<i>/${h.total}</i></span>
+        <span class="hr-bar"><i class="tone-${tone}" style="width:${rate}%"></i></span>
+        <span class="hr-rate">${rate}%</span>
+        <span class="hr-time">${fmtSpan(h.ms)}</span>
+        <span class="hr-at">${fmtDate(h.at)}</span>
+      </li>`;
+    }).join('');
 
     main.innerHTML = `
-      <div class="chapter-head">
-        <div class="ch-kicker">QUIZ · ${QUIZ.length} 道</div>
+      <section class="quiz-hero">
+        <p class="hero-eyebrow">Quiz / 每次 20 题</p>
         <h1>随堂测验</h1>
-        <p>单选题，点选后立即判分并给出错因。切换章节会重置本组作答记录。</p>
+        <p>点开始就抽题：从 <b>${pool.length}</b> 道可判分的题目里随机取 ${QUIZ_SIZE} 道 —— 历年真题的选择、判断、填空，加上课件里的随堂单选。每轮题目不重复，做完记一次成绩，想练几轮就练几轮。</p>
+        <div class="qh-stats">
+          <div class="qh-stat"><b>${pool.length}</b><span>题库总量</span></div>
+          <div class="qh-stat"><b>${QUIZ_SIZE}</b><span>每轮题量</span></div>
+          <div class="qh-stat"><b>${count.mcq}<i>/</i>${count.tf}<i>/</i>${count.fill}</b><span>选择 / 判断 / 填空</span></div>
+          <div class="qh-stat"><b>${rounds}</b><span>已完成轮次</span></div>
+        </div>
+        <div class="qh-actions">
+          <button class="btn-start" type="button" id="quiz-start">开始测试</button>
+          ${rounds ? `<span class="qh-avg">历史平均正确率 <b>${avg}%</b></span>` : '<span class="qh-avg">还没有记录，这一轮就是第 1 次。</span>'}
+        </div>
+        <p class="qh-tip">选择题、判断题点一下立刻判分；填空题按关键词比对，判错但你有道理，可以在答案框里点「我答的也算对」把分改回来。</p>
+      </section>
+
+      <div class="section-head">
+        <h2>历史成绩</h2>
+        <span class="section-note">本机保存，最多留 40 轮</span>
       </div>
-      <div class="quiz-bar" role="group" aria-label="按章筛选">
-        <span class="label">范围</span>
-        ${chips.map((c) => `<button class="chip" type="button" data-quiz-chapter="${c.id}" aria-pressed="${state.quizChapter === c.id}">${esc(c.label)}</button>`).join('')}
-        <span class="quiz-score" id="quiz-score"></span>
-        <button class="quiz-reset" type="button" id="quiz-reset">重做</button>
-      </div>
-      <div id="quiz-list">
-        ${list.map((q, i) => `
-          <article class="q-card" id="q-${q.id}" data-qid="${q.id}">
-            <div class="q-head">
-              <span class="q-no">${String(i + 1).padStart(2, '0')}</span>
-              <p class="q-text">${q.q}</p>
-            </div>
-            <div class="opts">
-              ${q.options.map((op, k) => `
-                <button class="opt" type="button" data-qid="${q.id}" data-opt="${k}">
-                  <span class="opt-key">${'ABCD'[k]}</span>
-                  <span class="opt-body">${op}</span>
-                </button>`).join('')}
-            </div>
-            <div class="q-explain" hidden></div>
-          </article>`).join('')}
+      ${rounds
+        ? `<ol class="hist">${rows}</ol>
+           <p class="hist-foot"><button class="btn-mini ghost" type="button" id="quiz-clear">清空历史记录</button></p>`
+        : '<p class="quiz-empty">还没有测过。点上面的「开始测试」，第一轮成绩会出现在这里。</p>'}
+    `;
+  }
+
+  /* ---- 答题页 ---- */
+  function renderQuizQuestion() {
+    const s = state.quiz;
+    const q = s.items[s.idx];
+    const m = s.marks[s.idx];
+    const total = s.items.length;
+    const right = s.marks.filter((x) => x && x.ok).length;
+    const done = m ? s.idx + 1 : s.idx;
+    const pct = Math.round((done / total) * 100);
+
+    let inputs = '';
+    if (q.kind === 'mcq') {
+      inputs = `<div class="opts">${q.options.map((op, k) => `
+        <button class="opt" type="button" data-qpick="${k}">
+          <span class="opt-key">${'ABCD'[k]}</span>
+          <span class="opt-body">${op}</span>
+        </button>`).join('')}</div>`;
+    } else if (q.kind === 'tf') {
+      inputs = `<div class="opts opts-tf">
+        <button class="opt" type="button" data-qpick="1"><span class="opt-key">√</span><span class="opt-body">正确</span></button>
+        <button class="opt" type="button" data-qpick="0"><span class="opt-key">×</span><span class="opt-body">错误</span></button>
       </div>`;
-
-    list.forEach((q) => {
-      if (state.answers.has(q.id)) paintQuestion(q, state.answers.get(q.id), false);
-    });
-    updateScore();
-    if (state.quizChapter !== 'all') markChapter(state.quizChapter);
-  }
-
-  function paintQuestion(q, chosen, animate) {
-    const card = main.querySelector(`[data-qid="${q.id}"].q-card`);
-    if (!card) return;
-    const correct = q.answer;
-    card.classList.add('is-answered');
-    card.querySelectorAll('.opt').forEach((btn) => {
-      const k = Number(btn.dataset.opt);
-      btn.disabled = true;
-      btn.classList.remove('is-correct', 'is-wrong');
-      if (k === correct) btn.classList.add('is-correct');
-      else if (k === chosen) btn.classList.add('is-wrong');
-      if (animate && k === chosen) btn.classList.add('is-wrong');
-    });
-    const box = card.querySelector('.q-explain');
-    box.hidden = false;
-    box.innerHTML = `<b>${chosen === correct ? '答对了。' : '答案：' + 'ABCD'[correct] + '。'}</b>${q.explain}`;
-  }
-
-  function updateScore() {
-    const list = quizSet();
-    const answered = list.filter((q) => state.answers.has(q.id));
-    const right = answered.filter((q) => state.answers.get(q.id) === q.answer).length;
-    const el = document.getElementById('quiz-score');
-    if (el) {
-      el.innerHTML = `正确 <b>${right}</b> / 已答 ${answered.length} / 共 ${list.length}`;
+    } else {
+      inputs = `<div class="fill-row">
+        <input id="q-fill" class="fill-input" type="text" autocomplete="off" spellcheck="false" aria-label="你的答案" placeholder="把要填的内容写在这里，回车提交">
+        <button class="btn-mini" type="button" id="q-submit">提交</button>
+      </div>`;
     }
+
+    main.innerHTML = `
+      <div class="quiz-top">
+        <div class="qt-bar"><i id="q-bar" style="width:${pct}%"></i></div>
+        <div class="qt-meta">
+          <span class="qt-step">第 <b>${s.idx + 1}</b> / ${total} 题</span>
+          <span class="qt-right" id="q-right">答对 ${right}</span>
+          <span class="qt-timer" id="q-timer">${fmtClock(Date.now() - s.startedAt)}</span>
+          <button class="quiz-quit" type="button" id="q-quit">退出</button>
+        </div>
+      </div>
+
+      <article class="q-card q-live">
+        <div class="q-tags">
+          <span class="q-type">${QUIZ_LABEL[q.kind]}</span>
+          <span class="q-src">${esc(q.source)}</span>
+        </div>
+        <div class="q-body">${q.html}</div>
+        ${inputs}
+        <div class="q-explain" id="q-explain" hidden></div>
+        <div class="q-foot">
+          <span class="q-hint">${q.kind === 'mcq' ? '点选项即判分，也可按 1–4 作答' : q.kind === 'tf' ? '按 1 判对、2 判错' : '回车提交，答案不分大小写'}</span>
+          <button class="btn-next" type="button" id="q-next" disabled>${m ? (s.idx + 1 >= total ? '看成绩' : '下一题') : '先答题'}</button>
+        </div>
+      </article>`;
+
+    applyHighlight(main);
+    if (m) {
+      paintQuizAnswer();
+    } else if (q.kind === 'fill') {
+      const inp = document.getElementById('q-fill');
+      if (inp) setTimeout(() => inp.focus(), 40);
+    }
+  }
+
+  function explainHtml(q, m) {
+    const parts = [];
+    if (q.kind === 'fill') parts.push(`<b>${m.ok ? '答对了。' : '参考答案：' + esc(q.answer)}</b>`);
+    else if (q.kind === 'tf') parts.push(`<b>${m.ok ? '答对了。' : '答案：' + (q.answer ? '正确' : '错误')}</b>`);
+    else {
+      const key = 'ABCD'[q.answer];
+      const txt = q.options && q.options[q.answer] ? clip(plain(q.options[q.answer]), 56) : '';
+      parts.push(`<b>${m.ok ? '答对了。' : '答案：' + key + '。' + (txt ? ' ' + esc(txt) : '')}</b>`);
+    }
+    if (q.explain) parts.push(q.explain);
+    if (!m.ok && q.kind === 'fill' && !m.manual) {
+      parts.push('<button class="btn-mini ghost" type="button" id="q-override">我答的也算对</button>');
+    }
+    return parts.join('');
+  }
+
+  function paintQuizAnswer() {
+    const s = state.quiz;
+    const q = s.items[s.idx];
+    const m = s.marks[s.idx];
+    if (!m) return;
+
+    if (q.kind === 'fill') {
+      const inp = document.getElementById('q-fill');
+      if (inp) inp.disabled = true;
+      const sub = document.getElementById('q-submit');
+      if (sub) sub.disabled = true;
+    } else {
+      main.querySelectorAll('[data-qpick]').forEach((btn) => {
+        const k = Number(btn.dataset.qpick);
+        const val = q.kind === 'tf' ? k === 1 : k;
+        btn.disabled = true;
+        if (val === q.answer) btn.classList.add('is-correct');
+        else if (val === m.value) btn.classList.add('is-wrong');
+      });
+    }
+
+    const box = document.getElementById('q-explain');
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = explainHtml(q, m);
+    }
+    const next = document.getElementById('q-next');
+    if (next) {
+      next.disabled = false;
+      next.textContent = s.idx + 1 >= s.items.length ? '看成绩' : '下一题';
+    }
+    const right = s.marks.filter((x) => x && x.ok).length;
+    const meta = document.getElementById('q-right');
+    if (meta) meta.textContent = `答对 ${right}`;
+    const bar = document.getElementById('q-bar');
+    if (bar) bar.style.width = `${Math.round(((s.idx + 1) / s.items.length) * 100)}%`;
+    const hint = main.querySelector('.q-hint');
+    if (hint) hint.textContent = q.kind === 'fill' ? '判错了？答案框里有「我答的也算对」' : '回车或点右下角进入下一题';
+  }
+
+  function answerQuiz(value) {
+    const s = state.quiz;
+    if (!s || s.marks[s.idx]) return;
+    const q = s.items[s.idx];
+    s.marks[s.idx] = { value, ok: judgeQuiz(q, value), manual: false };
+    paintQuizAnswer();
+  }
+
+  function nextQuiz() {
+    const s = state.quiz;
+    if (!s || !s.marks[s.idx]) return;
+    if (s.idx + 1 >= s.items.length) return finishQuiz();
+    s.idx += 1;
+    renderQuiz();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function finishQuiz() {
+    const s = state.quiz;
+    if (!s || s.finishedAt) return;
+    s.finishedAt = Date.now();
+    const right = s.marks.filter((m) => m && m.ok).length;
+    pushHistory({
+      at: s.finishedAt,
+      ms: s.finishedAt - s.startedAt,
+      score: right,
+      total: s.items.length,
+      ids: s.items.map((q) => q.id)
+    });
+    renderQuiz();
+  }
+
+  /* ---- 成绩页 ---- */
+  function answerText(q, value) {
+    if (q.kind === 'tf') return value === true ? '正确' : value === false ? '错误' : '未答';
+    if (q.kind === 'fill') return value == null ? '未答' : String(value);
+    return value == null ? '未答' : 'ABCD'[Number(value)];
+  }
+
+  function renderQuizResult() {
+    const s = state.quiz;
+    const total = s.items.length;
+    const right = s.marks.filter((m) => m && m.ok).length;
+    const rate = Math.round((right / total) * 100);
+    const verdict = rate >= 90 ? '这套题基本没坑，稳。'
+      : rate >= 75 ? '大部分掌握，错的这几道值得单独再过一遍。'
+      : rate >= 60 ? '基础还在，但要分清「蒙对」和「会做」。'
+      : '先回考点笔记把相关小节读一遍，再来一轮。';
+
+    const rows = s.items.map((q, i) => {
+      const m = s.marks[i] || { value: null, ok: false };
+      const correct = q.kind === 'fill' ? q.answer
+        : q.kind === 'tf' ? (q.answer ? '正确' : '错误')
+        : `${'ABCD'[q.answer]}${q.options ? '. ' + plain(q.options[q.answer]) : ''}`;
+      return `<li class="rv ${m.ok ? 'is-ok' : 'is-no'}">
+        <span class="rv-mark" aria-hidden="true">${m.ok ? '✓' : '✗'}</span>
+        <div class="rv-body">
+          <p class="rv-q">${esc(clip(plain(q.html), 76))}</p>
+          <p class="rv-a">
+            <span class="rv-mine">你：${esc(clip(answerText(q, m.value), 40))}</span>
+            <span class="rv-key">对：${esc(clip(correct, 60))}</span>
+          </p>
+          <p class="rv-tags">
+            <span>${QUIZ_LABEL[q.kind]}</span>
+            <span>${esc(q.source)}</span>
+            ${/^ex-/.test(q.id) ? `<a href="#e-${q.id}">看原文</a>` : ''}
+          </p>
+        </div>
+      </li>`;
+    }).join('');
+
+    main.innerHTML = `
+      <section class="result">
+        <div class="res-score"><b>${right}</b><span>/${total}</span></div>
+        <div class="res-bar"><i style="width:${rate}%"></i></div>
+        <p class="res-meta">正确率 ${rate}% · 用时 ${fmtSpan(s.finishedAt - s.startedAt)} · ${fmtDate(s.finishedAt)}</p>
+        <p class="res-word">${verdict}</p>
+        <div class="res-acts">
+          <button class="btn-start sm" type="button" id="quiz-again">再来一轮</button>
+          <button class="btn-mini ghost" type="button" id="quiz-home">回到测验首页</button>
+        </div>
+      </section>
+
+      <div class="section-head">
+        <h2>逐题回顾</h2>
+        <span class="section-note">标「看原文」的可以跳到例题库对应位置</span>
+      </div>
+      <ol class="review">${rows}</ol>
+      <p class="res-again"><button class="btn-start sm" type="button" id="quiz-again-2">换一套新的 20 题</button></p>`;
   }
 
   /* ---------------- 搜索 ---------------- */
@@ -645,8 +987,7 @@
       renderChapterExamples(ex ? ex.chapter : CHAPTERS[0].id);
       scrollTarget = hash;
     }
-    else if (hash === 'quiz') { state.view = 'quiz'; renderQuiz(); }
-    else if (/^q-/.test(hash)) { state.view = 'quiz'; renderQuiz(); scrollTarget = hash; }
+    else if (hash === 'quiz' || /^q-/.test(hash)) { state.view = 'quiz'; renderQuiz(); }
     else { state.view = 'home'; renderHome(); }
 
     setTab(state.view);
@@ -682,27 +1023,61 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
-    const quizChip = e.target.closest('[data-quiz-chapter]');
-    if (quizChip) {
-      state.quizChapter = quizChip.dataset.quizChapter;
+    if (e.target.closest('#quiz-start') || e.target.closest('#quiz-again') || e.target.closest('#quiz-again-2')) {
+      startQuiz();
+      return;
+    }
+
+    if (e.target.closest('#quiz-home')) {
+      state.quiz = null;
       renderQuiz();
       return;
     }
 
-    const reset = e.target.closest('#quiz-reset');
-    if (reset) {
-      quizSet().forEach((q) => state.answers.delete(q.id));
-      renderQuiz();
+    if (e.target.closest('#q-quit')) {
+      if (window.confirm('退出这一轮？已经答过的题不会计分。')) {
+        state.quiz = null;
+        renderQuiz();
+      }
       return;
     }
 
-    const opt = e.target.closest('.opt');
-    if (opt && !opt.disabled) {
-      const q = QUIZ.find((x) => x.id === opt.dataset.qid);
-      if (!q || state.answers.has(q.id)) return;
-      state.answers.set(q.id, Number(opt.dataset.opt));
-      paintQuestion(q, Number(opt.dataset.opt), true);
-      updateScore();
+    if (e.target.closest('#q-next')) {
+      nextQuiz();
+      return;
+    }
+
+    const pick = e.target.closest('[data-qpick]');
+    if (pick && !pick.disabled) {
+      const s = state.quiz;
+      if (!s || s.marks[s.idx]) return;
+      const k = Number(pick.dataset.qpick);
+      answerQuiz(s.items[s.idx].kind === 'tf' ? k === 1 : k);
+      return;
+    }
+
+    if (e.target.closest('#q-submit')) {
+      const inp = document.getElementById('q-fill');
+      if (!inp) return;
+      if (!inp.value.trim()) { inp.focus(); return; }
+      answerQuiz(inp.value.trim());
+      return;
+    }
+
+    if (e.target.closest('#q-override')) {
+      const s = state.quiz;
+      if (!s || !s.marks[s.idx] || s.marks[s.idx].ok) return;
+      s.marks[s.idx].ok = true;
+      s.marks[s.idx].manual = true;
+      paintQuizAnswer();
+      return;
+    }
+
+    if (e.target.closest('#quiz-clear')) {
+      if (window.confirm('清空本机的所有测验记录？')) {
+        try { localStorage.removeItem(QUIZ_KEY); } catch (err) {}
+        renderQuiz();
+      }
       return;
     }
 
@@ -759,12 +1134,42 @@
       openSearch();
     } else if (e.key === 'Escape' && searchDialog.open) {
       searchDialog.close();
+    } else if (state.view === 'quiz' && state.quiz && !state.quiz.finishedAt && !searchDialog.open) {
+      const s = state.quiz;
+      const answered = !!s.marks[s.idx];
+      const q = s.items[s.idx];
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (typing) {
+          const inp = document.getElementById('q-fill');
+          if (inp && inp === e.target && !answered && inp.value.trim()) answerQuiz(inp.value.trim());
+        } else {
+          nextQuiz();
+        }
+        return;
+      }
+      if (typing || answered) return;
+      const key = e.key.toLowerCase();
+      if (q.kind === 'mcq') {
+        const idx = '1234'.indexOf(key) >= 0 ? '1234'.indexOf(key) : 'abcd'.indexOf(key);
+        if (idx >= 0 && idx < q.options.length) { e.preventDefault(); answerQuiz(idx); }
+      } else if (q.kind === 'tf') {
+        if (key === '1' || key === 'a') { e.preventDefault(); answerQuiz(true); }
+        else if (key === '2' || key === 'b') { e.preventDefault(); answerQuiz(false); }
+      }
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing && !searchDialog.open) {
       if (state.view !== 'topics') return;
       const pg = main.querySelector(e.key === 'ArrowLeft' ? '.pager .pg.prev' : '.pager .pg.next');
       if (pg && pg.href) location.hash = pg.getAttribute('href');
     }
   });
+
+  /* 答题计时：只在答题页存在 #q-timer 时更新，避免整页重绘 */
+  setInterval(() => {
+    const el = document.getElementById('q-timer');
+    if (!el || !state.quiz || state.quiz.finishedAt) return;
+    el.textContent = fmtClock(Date.now() - state.quiz.startedAt);
+  }, 1000);
 
   /* ---------------- 启动 ---------------- */
   buildSidebar();
