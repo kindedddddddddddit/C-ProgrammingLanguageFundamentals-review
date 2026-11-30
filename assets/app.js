@@ -433,12 +433,12 @@
         <div class="example-body">
           <div class="example-q">${e.question}</div>
           <details>
-            <summary>${e.kind === 'exam' ? '展开答案与解析' : '展开思路与答案'}</summary>
+            <summary>展开答案与解析</summary>
             <div class="answer">${
               e.kind === 'exam'
                 ? `<div class="ans-row"><span class="ans-tag">答案</span><div class="ans-text">${e.answer}</div></div>
                    <div class="ans-row"><span class="ans-tag why">解析</span><div class="ans-text">${e.explain || ''}</div></div>`
-                : e.answer
+                : `${e.answer}${e.explain ? `<div class="ans-row"><span class="ans-tag why">解析</span><div class="ans-text">${e.explain}</div></div>` : ''}`
             }</div>
           </details>
         </div>
