@@ -243,7 +243,7 @@
           <div class="hero-stat"><b>${EXAMPLES.length}</b><span>道例题</span></div>
           <div class="hero-stat"><b>${quizPool().length}</b><span>道可测</span></div>
         </div>
-        ${examCount ? `<p class="hero-note">其中 ${examCount} 道来自历年期末真题（答案取自卷面，仅保留辨读清晰的题目）。</p>` : ''}
+        ${examCount ? `<p class="hero-note">其中 ${examCount} 道来自历年期末真题：每题都给出简答与解析，卷面没印答案的按知识点补全，选项自相矛盾的整题剔除。</p>` : ''}
       </section>
 
       <div class="section-head">
@@ -409,7 +409,7 @@
       <div class="chapter-head">
         <div class="ch-kicker">EXAMPLES · ${EXAMPLES.length} 道</div>
         <h1>例题库</h1>
-        <p>按章分页，每章一页。课件示例与历年期末考试真题混排，题下都标了出处；先自己算一遍，再展开核对。</p>
+        <p>按章分页，每章一页。课件示例与历年期末考试真题混排，题下都标了出处；每题都配了简答与解析，先自己算一遍再展开核对。</p>
       </div>
       <div class="chapter-board">${cards}</div>`;
   }
@@ -433,8 +433,13 @@
         <div class="example-body">
           <div class="example-q">${e.question}</div>
           <details>
-            <summary>${e.kind === 'exam' ? '展开答案' : '展开思路与答案'}</summary>
-            <div class="answer">${e.answer}</div>
+            <summary>${e.kind === 'exam' ? '展开答案与解析' : '展开思路与答案'}</summary>
+            <div class="answer">${
+              e.kind === 'exam'
+                ? `<div class="ans-row"><span class="ans-tag">答案</span><div class="ans-text">${e.answer}</div></div>
+                   <div class="ans-row"><span class="ans-tag why">解析</span><div class="ans-text">${e.explain || ''}</div></div>`
+                : e.answer
+            }</div>
           </details>
         </div>
       </article>`).join('');
@@ -481,7 +486,7 @@
         html: e.question.replace(/<ol class="opt-list">[\s\S]*?<\/ol>/g, ''),
         options: z.options || null,
         answer: z.answer,
-        explain: ''
+        explain: e.explain ? plain(e.explain) : ''
       });
     });
     QUIZ.forEach((q) => {
@@ -738,7 +743,7 @@
       const txt = q.options && q.options[q.answer] ? clip(plain(q.options[q.answer]), 56) : '';
       parts.push(`<b>${m.ok ? '答对了。' : '答案：' + key + '。' + (txt ? ' ' + esc(txt) : '')}</b>`);
     }
-    if (q.explain) parts.push(q.explain);
+    if (q.explain) parts.push(`<span class="q-why"><b class="q-why-tag">解析</b>${q.explain}</span>`);
     if (!m.ok && q.kind === 'fill' && !m.manual) {
       parts.push('<button class="btn-mini ghost" type="button" id="q-override">我答的也算对</button>');
     }
@@ -894,7 +899,7 @@
     EXAMPLES.forEach((e) => items.push({
       kind: e.kind === 'exam' ? '真题' : '例题', title: `${e.no} ${e.title}`,
       href: `#e-${e.id}`,
-      meta: e.source || '例题库', text: `${plain(e.question)} ${plain(e.answer)}`
+      meta: e.source || '例题库', text: `${plain(e.question)} ${plain(e.answer)} ${plain(e.explain || '')}`
     }));
     QUIZ.forEach((q) => {
       const ch = CHAPTERS.find((c) => c.id === q.chapter);

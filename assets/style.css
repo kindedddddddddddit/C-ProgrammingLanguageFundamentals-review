@@ -427,6 +427,21 @@ table.tbl code { white-space: nowrap; }
 }
 .example .answer > *:last-child { margin-bottom: 0; }
 
+/* 真题卡：简答 + 解析 */
+.ans-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start;
+}
+.ans-row + .ans-row { margin-top: .7rem; padding-top: .7rem; border-top: 1px dashed var(--line); }
+.ans-tag {
+  display: inline-block; margin-top: 1px; padding: 2px 9px; border-radius: 999px;
+  font-size: .68rem; font-weight: 700; letter-spacing: .06em; white-space: nowrap;
+  background: var(--ok-bg); color: var(--ok-ink); border: 1px solid var(--ok-border);
+}
+.ans-tag.why { background: var(--panel-soft); color: var(--primary); border-color: var(--line); }
+.ans-text { font-size: .86rem; line-height: 1.72; color: var(--ink); overflow-wrap: anywhere; }
+.ans-text p { margin: 0 0 .45rem; }
+.ans-text p:last-child { margin-bottom: 0; }
+
 /* ---------------- 测验 ---------------- */
 .quiz-bar {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -481,6 +496,12 @@ table.tbl code { white-space: nowrap; }
   background: var(--panel-soft); border-left: 3px solid var(--primary); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 .q-explain b { color: var(--ink-strong); }
+.q-explain .q-why { display: block; margin-top: .35rem; color: var(--ink); line-height: 1.7; }
+.q-why-tag {
+  display: inline-block; margin-right: .35rem; padding: 0 6px; border-radius: 4px;
+  font-size: .68rem; letter-spacing: .06em; color: var(--primary); background: var(--paper);
+  border: 1px solid var(--line);
+}
 .q-explain > *:last-child { margin-bottom: 0; }
 .q-card.is-answered { border-color: var(--line); }
 
@@ -633,7 +654,7 @@ dialog > * { min-width: 0; max-width: 100%; }
 }
 /* 真题题面里的空格线与选项表 */
 .blank { font-family: var(--font-mono); color: var(--primary); font-weight: 700; letter-spacing: .05em; }
-ol.opt-list { margin: .4rem 0 .2rem; padding-left: 1.3rem; font-size: .9rem; }
+ol.opt-list { margin: .4rem 0 .2rem; padding-left: .1rem; font-size: .9rem; list-style: none; }
 ol.opt-list li { margin-bottom: .18rem; }
 ol.opt-list b { font-family: var(--font-mono); color: var(--primary); font-weight: 700; margin-right: .2rem; }
 .ans-key {
