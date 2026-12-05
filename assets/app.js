@@ -1408,6 +1408,12 @@
     const hash = decodeURIComponent(location.hash.replace(/^#/, ''));
     let scrollTarget = null;
 
+    // 浏览器的前进/后退可能在弹窗还开着的时候换页，先把关键字弹窗收掉
+    if (!/^kw-/.test(hash)) {
+      const kd = document.getElementById('kw-dialog');
+      if (kd && kd.open) kd.close();
+    }
+
     if (/^kw-/.test(hash)) {
       if (!main.firstElementChild) { state.view = 'extend'; renderGlossary(); }
       openKeyword(hash.slice(3));
