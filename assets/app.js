@@ -1,7 +1,10 @@
 /* ============================================================
    C++ 复习簿 · 前端逻辑
    数据来自 data/*.js：CPP_CHAPTERS / CPP_EXAMPLES / CPP_QUIZ
-   路由：#home | #topics | #c-<章> | #t-<节> | #examples | #x-<章> | #e-<例> | #quiz
+                      CPP_ALGO / CPP_STL / CPP_GLOSSARY
+   路由：#home | #topics | #c-<章> | #t-<节> | #examples | #x-<章> | #e-<例>
+         | #quiz | #extend | #algo | #algo-<id> | #stl | #stl-<id>
+         | #glossary | #kw-<关键字>
    ============================================================ */
 (function () {
   'use strict';
@@ -9,6 +12,15 @@
   const CHAPTERS = window.CPP_CHAPTERS || [];
   const EXAMPLES = window.CPP_EXAMPLES || [];
   const QUIZ = window.CPP_QUIZ || [];
+  const ALGO = window.CPP_ALGO || [];
+  const STL = window.CPP_STL || [];
+  const GLOSSARY = window.CPP_GLOSSARY || [];
+
+  const KW_MAP = new Map(GLOSSARY.map((g) => [g.key, g]));
+  const AUTO_KEYS = GLOSSARY
+    .filter((g) => g.auto !== false && /^[A-Za-z_][A-Za-z0-9_]*$/.test(g.key))
+    .map((g) => g.key)
+    .sort((a, b) => b.length - a.length);
 
   const main = document.getElementById('main');
   const chapterNav = document.getElementById('chapter-nav');
@@ -135,10 +147,16 @@
         const word = src.slice(i, j);
         let k = j;
         while (k < n && (src[k] === ' ' || src[k] === '\t')) k++;
-        if (KW.has(word)) push('t-kw', word);
-        else if (TYPE.has(word)) push('t-type', word);
-        else if (src[k] === '(') push('t-fn', word);
-        else push('t-var', word);
+        let cls = 't-var';
+        if (KW.has(word)) cls = 't-kw';
+        else if (TYPE.has(word)) cls = 't-type';
+        else if (src[k] === '(') cls = 't-fn';
+        if (KW_MAP.has(word)) {
+          // 关键字做成可点的，点开看用法与示例
+          out += `<span class="${cls} kw" data-kw="${esc(word)}" role="button" title="${esc(KW_MAP.get(word).brief)}">${esc(word)}</span>`;
+        } else {
+          push(cls, word);
+        }
         i = j;
         continue;
       }
@@ -158,6 +176,69 @@
       code.innerHTML = highlightCode(src);
       code.dataset.hl = '1';
     });
+    markProseKeywords(root);
+  }
+
+  /* 正文里每个关键字只在首次出现时标成可点，避免满屏下划线 */
+  const KW_SKIP = 'a, code, pre, button, kbd, h1, h2, h3, .tag, .crumb, .ch-kicker, .ans-tag, .tr-no, .q-no';
+  function markProseKeywords(root) {
+    if (!AUTO_KEYS.length) return;
+
+    // 行内代码块如果恰好就是一个关键字，直接做成可点的
+    root.querySelectorAll('code').forEach((el) => {
+      if (el.closest('pre, a, button, summary') || el.dataset.kw) return;
+      const t = (el.textContent || '').trim();
+      if (!KW_MAP.has(t) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) return;
+      el.dataset.kw = t;
+      el.classList.add('kw-code');
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+      el.title = KW_MAP.get(t).brief;
+    });
+
+    const seen = new Set();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let node;
+    while ((node = walker.nextNode())) nodes.push(node);
+
+    nodes.forEach((n) => {
+      const parent = n.parentElement;
+      if (!parent || parent.closest(KW_SKIP)) return;
+      const text = n.nodeValue;
+      if (!text || text.length < 2) return;
+
+      const hits = [];
+      for (let i = 0; i < text.length; i++) {
+        if (!/[A-Za-z_]/.test(text[i])) continue;
+        if (i > 0 && /[A-Za-z0-9_]/.test(text[i - 1])) continue;
+        let j = i;
+        while (j < text.length && /[A-Za-z0-9_]/.test(text[j])) j++;
+        const word = text.slice(i, j);
+        if (KW_MAP.has(word) && !seen.has(word)) {
+          seen.add(word);
+          hits.push({ start: i, end: j, word });
+        }
+        i = j - 1;
+      }
+      if (!hits.length) return;
+
+      const frag = document.createDocumentFragment();
+      let pos = 0;
+      hits.forEach((h) => {
+        if (h.start > pos) frag.appendChild(document.createTextNode(text.slice(pos, h.start)));
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'kw';
+        btn.dataset.kw = h.word;
+        btn.textContent = h.word;
+        btn.title = KW_MAP.get(h.word).brief;
+        frag.appendChild(btn);
+        pos = h.end;
+      });
+      if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+      n.parentNode.replaceChild(frag, n);
+    });
   }
 
   /* ---------------- 侧栏目录 ---------------- */
@@ -174,8 +255,14 @@
 
     const ce = document.getElementById('count-examples');
     const cq = document.getElementById('count-quiz');
+    const ca = document.getElementById('count-algo');
+    const cs = document.getElementById('count-stl');
+    const cg = document.getElementById('count-glossary');
     if (ce) ce.textContent = EXAMPLES.length;
     if (cq) cq.textContent = quizPool().length;
+    if (ca) ca.textContent = ALGO.length;
+    if (cs) cs.textContent = STL.length;
+    if (cg) cg.textContent = GLOSSARY.length;
   }
 
   function openGroup(chapterId) {
@@ -247,7 +334,7 @@
       </section>
 
       <div class="section-head">
-        <h2>四种用法</h2>
+        <h2>五种用法</h2>
         <span class="section-note">按“缺什么补什么”选入口</span>
       </div>
       <div class="route-grid">
@@ -270,6 +357,11 @@
           <span class="route-kicker">04 / TRAPS</span>
           <b>直接查易错点</b>
           <p>const 三态、悬空指针、切片、悬空 else 都在这里。</p>
+        </a>
+        <a class="route-card" href="#extend">
+          <span class="route-kicker">05 / EXTEND</span>
+          <b>往洛谷方向拓展</b>
+          <p>${ALGO.length} 讲算法 + ${STL.length} 条 STL + ${GLOSSARY.length} 个关键字，考试之外也够用。</p>
         </a>
       </div>
 
@@ -881,6 +973,327 @@
       <p class="res-again"><button class="btn-start sm" type="button" id="quiz-again-2">换一套新的 20 题</button></p>`;
   }
 
+  /* ---------------- 拓展：洛谷算法 / STL / 关键字 ---------------- */
+  const ALGO_GROUPS = [];
+  ALGO.forEach((a) => {
+    let g = ALGO_GROUPS.find((x) => x.name === a.group);
+    if (!g) { g = { name: a.group, items: [] }; ALGO_GROUPS.push(g); }
+    g.items.push(a);
+  });
+  const STL_GROUPS = [];
+  STL.forEach((s) => {
+    let g = STL_GROUPS.find((x) => x.name === s.group);
+    if (!g) { g = { name: s.group, items: [] }; STL_GROUPS.push(g); }
+    g.items.push(s);
+  });
+
+  const levelClass = (lv) => (lv === '入门' ? 'lv-a' : lv === '普及' ? 'lv-b' : lv === '普及+' ? 'lv-c' : 'lv-d');
+  const luogu = (id) => `https://www.luogu.com.cn/problem/${encodeURIComponent(id)}`;
+
+  function problemCard(p) {
+    return `<a class="prob" href="${luogu(p.id)}" target="_blank" rel="noopener">
+      <span class="prob-id">${esc(p.id)}</span>
+      <b>${esc(p.name)}</b>
+      <em>${esc(p.idea)}</em>
+      <span class="prob-go" aria-hidden="true">洛谷 ↗</span>
+    </a>`;
+  }
+
+  function renderExtend() {
+    main.innerHTML = `
+      <div class="chapter-head">
+        <div class="ch-kicker">EXTEND · ${ALGO.length} 讲算法 · ${STL.length} 条 STL · ${GLOSSARY.length} 个关键字</div>
+        <h1>拓展</h1>
+        <p>考试之外、但写题一定会用到的东西：洛谷上从入门到提高的算法套路，STL 的常用写法与坑，以及全站每个关键字的用法速查。三块可以单独看，也可以按刷题路线顺着走。</p>
+      </div>
+
+      <div class="ext-grid">
+        <a class="ext-card" href="#algo">
+          <span class="ec-kicker">01 / LUOGU</span>
+          <b>洛谷算法手册</b>
+          <p>${ALGO.length} 讲：从看数据范围、二分、背包，到最短路、线段树、KMP。每讲配可直接编译的模板和洛谷原题。</p>
+          <span class="ec-foot">${ALGO_GROUPS.length} 个模块 · ${ALGO.reduce((n, a) => n + a.problems.length, 0)} 道例题</span>
+        </a>
+        <a class="ext-card" href="#stl">
+          <span class="ec-kicker">02 / STL</span>
+          <b>STL 速查</b>
+          <p>${STL.length} 条：容器怎么选、算法怎么调、迭代器与比较器怎么写，每条都给语法表和能跑的示例。</p>
+          <span class="ec-foot">${STL_GROUPS.length} 个分类 · 每个示例都编译过</span>
+        </a>
+        <a class="ext-card" href="#glossary">
+          <span class="ec-kicker">03 / KEYWORDS</span>
+          <b>关键字表</b>
+          <p>${GLOSSARY.length} 个 C++ 关键字与符号：一句话说明、语法、可运行示例、常见坑。全站代码里的关键字点一下就能看。</p>
+          <span class="ec-foot">正文首现自动标注 · 可搜索</span>
+        </a>
+      </div>
+
+      <div class="section-head">
+        <h2>洛谷刷题路线</h2>
+        <span class="section-note">五个阶段，每阶段都能在本站的算法页里找到对应模板</span>
+      </div>
+      <ol class="roadmap">
+        ${[
+          {
+            t: '阶段一 · 把工具用顺', d: '会排序、会二分、会贪心，能独立写出 30 行以内的程序',
+            ps: [['P1177', '快速排序'], ['P2249', '查找'], ['P1090', '合并果子'], ['P1223', '排队接水']]
+          },
+          {
+            t: '阶段二 · 会处理区间', d: '前缀和、差分、滑动窗口，看到“区间查询/区间修改”不再慌',
+            ps: [['P1115', '最大子段和'], ['P2367', '语文成绩'], ['P1886', '滑动窗口'], ['P1216', '数字三角形']]
+          },
+          {
+            t: '阶段三 · 会做决策', d: '贪心与背包：能想清楚“选或不选”的转移',
+            ps: [['P1048', '采药'], ['P1616', '疯狂的采药'], ['P1803', '线段覆盖'], ['P1873', '砍树']]
+          },
+          {
+            t: '阶段四 · 会建图建模', d: '把题目抽象成点和边，跑 BFS / 最短路 / 最小生成树',
+            ps: [['P5318', '图的遍历'], ['P3366', '最小生成树'], ['P4779', '单源最短路'], ['P1113', '杂务']]
+          },
+          {
+            t: '阶段五 · 会写数据结构', d: '树状数组、线段树、KMP、哈希，进入普及+/提高',
+            ps: [['P3374', '树状数组 1'], ['P3372', '线段树 1'], ['P3375', 'KMP'], ['P3370', '字符串哈希']]
+          }
+        ].map((s, i) => `
+          <li class="rm-item">
+            <span class="rm-no">${String(i + 1).padStart(2, '0')}</span>
+            <div class="rm-main">
+              <b>${esc(s.t)}</b>
+              <p>${esc(s.d)}</p>
+              <div class="rm-probs">${s.ps.map(([id, name]) => `<a href="${luogu(id)}" target="_blank" rel="noopener">${esc(id)} ${esc(name)}</a>`).join('')}</div>
+            </div>
+          </li>`).join('')}
+      </ol>
+
+      <div class="ext-tip">
+        <b>怎么用这三块</b>
+        <p>先按“考点笔记”过一遍课件内容，考试够用；想继续刷题就按上面的路线走，遇到不会的模板回“洛谷算法手册”查；写代码时忘了某个容器怎么初始化，直接按 <kbd>/</kbd> 搜，或者点代码里带下划线的关键字。</p>
+      </div>`;
+  }
+
+  function renderAlgoIndex() {
+    const sections = ALGO_GROUPS.map((g) => `
+      <section class="algo-group">
+        <h2 class="ag-title">${esc(g.name)}<span>${g.items.length} 讲</span></h2>
+        <div class="algo-grid">
+          ${g.items.map((a) => `
+            <a class="algo-card" href="#${a.id}">
+              <div class="ac-top">
+                <span class="lvl ${levelClass(a.level)}">${esc(a.level)}</span>
+                <b>${esc(a.title)}</b>
+              </div>
+              <p>${esc(clip(a.summary, 64))}</p>
+              <span class="ac-foot">${a.problems.length} 道例题 · ${esc(a.complexity)}</span>
+            </a>`).join('')}
+        </div>
+      </section>`).join('');
+
+    main.innerHTML = `
+      ${crumb([{ label: '拓展', href: '#extend' }, { label: '洛谷算法' }])}
+      <div class="chapter-head">
+        <div class="ch-kicker">LUOGU · ${ALGO.length} 讲 · ${ALGO_GROUPS.length} 个模块</div>
+        <h1>洛谷算法手册</h1>
+        <p>每一讲都按“什么时候用 → 怎么想 → 模板代码 → 洛谷原题 → 易错点”组织。代码全部是完整程序，复制到本地就能编译运行。</p>
+      </div>
+      ${sections}
+      <p class="back-chapter"><a href="#extend">← 返回拓展</a></p>`;
+    applyHighlight(main);
+  }
+
+  function renderAlgo(id) {
+    const idx = ALGO.findIndex((a) => a.id === id);
+    const a = ALGO[idx];
+    if (!a) { renderAlgoIndex(); return; }
+    const prev = ALGO[idx - 1];
+    const next = ALGO[idx + 1];
+
+    const tableHtml = a.table ? `
+      <div class="ap-sec">
+        <h2>对照表</h2>
+        <table class="tbl">
+          <thead><tr>${a.table.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+          <tbody>${a.table.rows.map((r) => `<tr>${r.map((c, i) => `<td${i === 0 ? ' class="td-key"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table>
+      </div>` : '';
+
+    main.innerHTML = `
+      ${crumb([{ label: '拓展', href: '#extend' }, { label: '洛谷算法', href: '#algo' }, { label: a.title }])}
+      <article class="algo-page" id="${a.id}">
+        <div class="ap-head">
+          <div class="ap-meta">
+            <span class="lvl ${levelClass(a.level)}">${esc(a.level)}</span>
+            <span class="ap-group">${esc(a.group)}</span>
+          </div>
+          <h1>${esc(a.title)}</h1>
+          <p class="ap-sum">${esc(a.summary)}</p>
+        </div>
+
+        <div class="ap-sec">
+          <h2>什么时候用、怎么想</h2>
+          <ul class="ap-list">${(a.points || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+        </div>
+        ${tableHtml}
+
+        <div class="ap-sec">
+          <h2>模板代码</h2>
+          <pre class="code" data-lang="cpp"><code>${esc(a.code)}</code></pre>
+          <p class="ap-cx">复杂度：<b>${esc(a.complexity)}</b></p>
+        </div>
+
+        <div class="ap-sec">
+          <h2>洛谷例题</h2>
+          <div class="prob-list">${(a.problems || []).map(problemCard).join('')}</div>
+        </div>
+
+        ${(a.traps || []).length ? `
+        <div class="ap-sec">
+          <h2>易错点</h2>
+          <ul class="trap-list">${a.traps.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        </div>` : ''}
+      </article>
+      ${pager(
+        prev ? { href: `#${prev.id}`, label: prev.title } : null,
+        next ? { href: `#${next.id}`, label: next.title } : null
+      )}
+      <p class="back-chapter"><a href="#algo">← 返回算法目录</a> · <a href="#extend">拓展首页</a></p>`;
+    applyHighlight(main);
+  }
+
+  function renderStlIndex() {
+    const sections = STL_GROUPS.map((g) => `
+      <section class="algo-group">
+        <h2 class="ag-title">${esc(g.name)}<span>${g.items.length} 条</span></h2>
+        <div class="algo-grid">
+          ${g.items.map((s) => `
+            <a class="algo-card" href="#${s.id}">
+              <div class="ac-top">
+                <span class="lvl ${levelClass(s.level === '必会' ? '普及' : s.level === '常用' ? '普及+' : '提高')}">${esc(s.level)}</span>
+                <b>${esc(s.title)}</b>
+              </div>
+              <p>${esc(clip(s.summary, 64))}</p>
+              <span class="ac-foot">${s.syntax.length} 种写法 · ${esc(s.complexity)}</span>
+            </a>`).join('')}
+        </div>
+      </section>`).join('');
+
+    main.innerHTML = `
+      ${crumb([{ label: '拓展', href: '#extend' }, { label: 'STL' }])}
+      <div class="chapter-head">
+        <div class="ch-kicker">STL · ${STL.length} 条 · ${STL_GROUPS.length} 个分类</div>
+        <h1>STL 速查</h1>
+        <p>标准模板库是 C++ 最划算的部分：容器替你管内存，算法替你写循环。每条都给了语法表、完整示例和容易踩的坑。</p>
+      </div>
+      ${sections}
+      <p class="back-chapter"><a href="#extend">← 返回拓展</a></p>`;
+    applyHighlight(main);
+  }
+
+  function renderStl(id) {
+    const idx = STL.findIndex((s) => s.id === id);
+    const s = STL[idx];
+    if (!s) { renderStlIndex(); return; }
+    const prev = STL[idx - 1];
+    const next = STL[idx + 1];
+
+    main.innerHTML = `
+      ${crumb([{ label: '拓展', href: '#extend' }, { label: 'STL', href: '#stl' }, { label: s.title }])}
+      <article class="algo-page" id="${s.id}">
+        <div class="ap-head">
+          <div class="ap-meta">
+            <span class="lvl ${levelClass(s.level === '必会' ? '普及' : s.level === '常用' ? '普及+' : '提高')}">${esc(s.level)}</span>
+            <span class="ap-group">${esc(s.group)}</span>
+          </div>
+          <h1>${esc(s.title)}</h1>
+          <p class="ap-sum">${esc(s.summary)}</p>
+        </div>
+
+        <div class="ap-sec">
+          <h2>常用写法</h2>
+          <table class="tbl">
+            <thead><tr><th>写法</th><th>说明</th></tr></thead>
+            <tbody>${s.syntax.map((x) => `<tr><td class="td-code"><code>${esc(x.sig)}</code></td><td>${esc(x.note)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+
+        <div class="ap-sec">
+          <h2>完整示例</h2>
+          <pre class="code" data-lang="cpp"><code>${esc(s.code)}</code></pre>
+          <p class="ap-cx">复杂度：<b>${esc(s.complexity)}</b></p>
+        </div>
+
+        <div class="ap-sec">
+          <h2>常见坑</h2>
+          <ul class="trap-list">${s.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        </div>
+      </article>
+      ${pager(
+        prev ? { href: `#${prev.id}`, label: prev.title } : null,
+        next ? { href: `#${next.id}`, label: next.title } : null
+      )}
+      <p class="back-chapter"><a href="#stl">← 返回 STL 目录</a> · <a href="#extend">拓展首页</a></p>`;
+    applyHighlight(main);
+  }
+
+  function renderGlossary() {
+    const kinds = [];
+    GLOSSARY.forEach((g) => {
+      let k = kinds.find((x) => x.name === g.kind);
+      if (!k) { k = { name: g.kind, items: [] }; kinds.push(k); }
+      k.items.push(g);
+    });
+
+    main.innerHTML = `
+      ${crumb([{ label: '拓展', href: '#extend' }, { label: '关键字表' }])}
+      <div class="chapter-head">
+        <div class="ch-kicker">KEYWORDS · ${GLOSSARY.length} 个</div>
+        <h1>关键字表</h1>
+        <p>C++ 关键字、常用运算符和标准库名字。全站的代码块里，带虚下划线的词都可以点，正文里每个关键字只在第一次出现时标一次。</p>
+      </div>
+      <div class="gl-bar">
+        <input id="gl-filter" type="search" placeholder="筛选关键字，比如 const、new、return" autocomplete="off" aria-label="筛选关键字">
+        <span class="gl-count" id="gl-count">${GLOSSARY.length} 个</span>
+      </div>
+      <div id="gl-list">
+        ${kinds.map((k) => `
+          <section class="gl-group" data-kind="${esc(k.name)}">
+            <h2 class="ag-title">${esc(k.name)}<span>${k.items.length} 个</span></h2>
+            <div class="gl-grid">
+              ${k.items.map((g) => `
+                <button class="gl-item" type="button" data-kw="${esc(g.key)}" data-search="${esc((g.key + ' ' + g.brief).toLowerCase())}">
+                  <code class="gl-key">${esc(g.key)}</code>
+                  <span class="gl-brief">${esc(g.brief)}</span>
+                </button>`).join('')}
+            </div>
+          </section>`).join('')}
+      </div>
+      <p class="back-chapter"><a href="#extend">← 返回拓展</a></p>`;
+  }
+
+  function openKeyword(key) {
+    const g = KW_MAP.get(key);
+    const dlg = document.getElementById('kw-dialog');
+    const body = document.getElementById('kw-body');
+    const title = document.getElementById('kw-title');
+    if (!g || !dlg || !body) return false;
+    title.textContent = g.key;
+    body.innerHTML = `
+      <div class="kw-meta">
+        <span class="kw-kind">${esc(g.kind)}</span>
+        ${g.link ? `<a class="kw-more" href="${g.link}">看相关 STL 页 →</a>` : ''}
+      </div>
+      <p class="kw-brief">${esc(g.brief)}</p>
+      <h4 class="kw-h">语法</h4>
+      <pre class="code" data-lang="cpp"><code>${esc(g.syntax)}</code></pre>
+      <h4 class="kw-h">示例</h4>
+      <pre class="code" data-lang="cpp"><code>${esc(g.example)}</code></pre>
+      ${g.note ? `<div class="kw-note"><b>注意</b>${esc(g.note)}</div>` : ''}
+      <p class="kw-foot"><a href="#glossary" data-kw-close>在关键字表里看全部 →</a></p>`;
+    applyHighlight(body);
+    if (!dlg.open) dlg.showModal();
+    body.scrollTop = 0;
+    return true;
+  }
+
   /* ---------------- 搜索 ---------------- */
   let searchIndex = null;
   function buildIndex() {
@@ -909,6 +1322,20 @@
         text: `${plain(q.q)} ${plain(q.options.join(' '))} ${plain(q.explain)}`
       });
     });
+    ALGO.forEach((a) => items.push({
+      kind: '算法', title: a.title, href: `#${a.id}`,
+      meta: `洛谷 · ${a.group}`,
+      text: `${a.summary} ${(a.points || []).join(' ')} ${(a.problems || []).map((p) => `${p.id} ${p.name} ${p.idea}`).join(' ')} ${(a.traps || []).join(' ')} ${a.code}`
+    }));
+    STL.forEach((s) => items.push({
+      kind: 'STL', title: s.title, href: `#${s.id}`,
+      meta: s.group,
+      text: `${s.summary} ${s.syntax.map((x) => `${x.sig} ${x.note}`).join(' ')} ${s.tips.join(' ')}`
+    }));
+    GLOSSARY.forEach((g) => items.push({
+      kind: '关键字', title: g.key, href: `#kw-${g.key}`,
+      meta: g.kind, text: `${g.brief} ${g.note || ''} ${g.syntax} ${g.example}`
+    }));
     searchIndex = items;
     return items;
   }
@@ -981,6 +1408,13 @@
     const hash = decodeURIComponent(location.hash.replace(/^#/, ''));
     let scrollTarget = null;
 
+    if (/^kw-/.test(hash)) {
+      if (!main.firstElementChild) { state.view = 'extend'; renderGlossary(); }
+      openKeyword(hash.slice(3));
+      setTab(state.view);
+      return;
+    }
+
     if (hash === 'topics') { state.view = 'topics'; renderTopics(); }
     else if (/^c-(ch\d+)$/.test(hash)) { state.view = 'topics'; renderChapter(RegExp.$1); }
     else if (/^t-/.test(hash)) { state.view = 'topics'; renderTopic(hash.slice(2)); }
@@ -993,6 +1427,12 @@
       scrollTarget = hash;
     }
     else if (hash === 'quiz' || /^q-/.test(hash)) { state.view = 'quiz'; renderQuiz(); }
+    else if (hash === 'extend') { state.view = 'extend'; renderExtend(); }
+    else if (hash === 'algo') { state.view = 'extend'; renderAlgoIndex(); }
+    else if (/^algo-/.test(hash)) { state.view = 'extend'; renderAlgo(hash); }
+    else if (hash === 'stl') { state.view = 'extend'; renderStlIndex(); }
+    else if (/^stl-/.test(hash)) { state.view = 'extend'; renderStl(hash); }
+    else if (hash === 'glossary') { state.view = 'extend'; renderGlossary(); }
     else { state.view = 'home'; renderHome(); }
 
     setTab(state.view);
@@ -1009,7 +1449,10 @@
         if (det) det.open = true;
       }));
     } else {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      // 浏览器自带的“滚动到锚点”发生在 hashchange 之后，用双 rAF 把它压回去
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }));
     }
 
     if (state.view === 'topics' && !/^[ct]-/.test(hash)) {
@@ -1028,6 +1471,19 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
+    const kwEl = e.target.closest('[data-kw]');
+    if (kwEl) {
+      e.preventDefault();
+      openKeyword(kwEl.dataset.kw);
+      return;
+    }
+
+    if (e.target.closest('#kw-close') || e.target.closest('[data-kw-close]')) {
+      const dlg = document.getElementById('kw-dialog');
+      if (dlg && dlg.open) dlg.close();
+      return;
+    }
+
     if (e.target.closest('#quiz-start') || e.target.closest('#quiz-again') || e.target.closest('#quiz-again-2')) {
       startQuiz();
       return;
@@ -1109,6 +1565,28 @@
 
   document.querySelector('.search-open').addEventListener('click', openSearch);
   document.getElementById('search-close').addEventListener('click', () => searchDialog.close());
+
+  const kwDialog = document.getElementById('kw-dialog');
+  if (kwDialog) {
+    kwDialog.addEventListener('click', (ev) => { if (ev.target === kwDialog) kwDialog.close(); });
+  }
+  document.addEventListener('input', (ev) => {
+    if (ev.target.id !== 'gl-filter') return;
+    const q = ev.target.value.trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll('#gl-list .gl-item').forEach((el) => {
+      const hit = !q || (el.dataset.search || '').indexOf(q) >= 0;
+      el.classList.toggle('is-hidden', !hit);
+      if (hit) shown++;
+    });
+    document.querySelectorAll('#gl-list .gl-group').forEach((g) => {
+      const vis = g.querySelectorAll('.gl-item:not(.is-hidden)').length;
+      g.classList.toggle('is-hidden', vis === 0);
+    });
+    const c = document.getElementById('gl-count');
+    if (c) c.textContent = shown + ' 个';
+  });
+
   searchInput.addEventListener('input', (e) => runSearch(e.target.value));
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -1146,6 +1624,12 @@
   document.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || e.target.isContentEditable;
+    const focused = document.activeElement;
+    if (focused && focused.dataset && focused.dataset.kw && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      openKeyword(focused.dataset.kw);
+      return;
+    }
     if (e.key === '/' && !typing) {
       e.preventDefault();
       openSearch();
@@ -1175,7 +1659,6 @@
         else if (key === '2' || key === 'b') { e.preventDefault(); answerQuiz(false); }
       }
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing && !searchDialog.open) {
-      if (state.view !== 'topics') return;
       const pg = main.querySelector(e.key === 'ArrowLeft' ? '.pager .pg.prev' : '.pager .pg.next');
       if (pg && pg.href) location.hash = pg.getAttribute('href');
     }

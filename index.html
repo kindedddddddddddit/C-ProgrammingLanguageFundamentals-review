@@ -17,7 +17,7 @@
     })();
   </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23102a35'/%3E%3Ctext x='16' y='22' font-family='Menlo,monospace' font-size='13' font-weight='700' fill='%238fd8c8' text-anchor='middle'%3EC%2B%2B%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/style.css?v=7">
+  <link rel="stylesheet" href="assets/style.css?v=10">
   <script defer src="data/ch1-2.js?v=1"></script>
   <script defer src="data/ch3-4.js?v=1"></script>
   <script defer src="data/ch5-6.js?v=1"></script>
@@ -25,7 +25,11 @@
   <script defer src="data/examples.js?v=2"></script>
   <script defer src="data/exam.js?v=4"></script>
   <script defer src="data/quiz.js?v=1"></script>
-  <script defer src="assets/app.js?v=7"></script>
+  <script defer src="data/algo-base.js?v=1"></script>
+  <script defer src="data/algo-adv.js?v=1"></script>
+  <script defer src="data/stl.js?v=1"></script>
+  <script defer src="data/glossary.js?v=2"></script>
+  <script defer src="assets/app.js?v=11"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
@@ -44,6 +48,7 @@
         <a href="#topics" data-tab="topics">考点笔记</a>
         <a href="#examples" data-tab="examples">例题库</a>
         <a href="#quiz" data-tab="quiz">随堂测验</a>
+        <a href="#extend" data-tab="extend">拓展</a>
       </nav>
       <div class="top-tools">
         <button class="search-open" type="button" aria-label="搜索笔记">
@@ -71,6 +76,12 @@
         <a href="#examples">例题库 <span class="side-count" id="count-examples"></span></a>
         <a href="#quiz">随堂测验 <span class="side-count" id="count-quiz"></span></a>
       </nav>
+      <div class="side-title supplemental"><span class="side-mark" aria-hidden="true"></span>拓展</div>
+      <nav class="side-links" aria-label="拓展">
+        <a href="#algo">洛谷算法 <span class="side-count" id="count-algo"></span></a>
+        <a href="#stl">STL 速查 <span class="side-count" id="count-stl"></span></a>
+        <a href="#glossary">关键字表 <span class="side-count" id="count-glossary"></span></a>
+      </nav>
     </aside>
 
     <div class="main-wrap">
@@ -91,6 +102,14 @@
     <div id="search-results" class="search-results" aria-live="polite">
       <p class="muted">输入关键词，比如「指针」「构造函数」「悬空」。</p>
     </div>
+  </dialog>
+
+  <dialog id="kw-dialog" aria-labelledby="kw-title">
+    <div class="dialog-title">
+      <h2 id="kw-title">关键字</h2>
+      <button class="button quiet" type="button" id="kw-close">关闭</button>
+    </div>
+    <div id="kw-body"></div>
   </dialog>
 
   <noscript>请启用 JavaScript 以使用目录、搜索和自测。</noscript>
