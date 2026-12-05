@@ -40,6 +40,11 @@
   --ok-bg: #e4f3ea;
   --ok-ink: #1d6543;
   --ok-border: #bfdccc;
+  /* 关键字芯片：暖橙色，和青色链接区分开 */
+  --kw-ink: #a04a06;
+  --kw-bg: rgba(243, 178, 113, .30);
+  --kw-bg-hover: rgba(233, 145, 60, .52);
+  --kw-line: #c97a25;
   --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
   --radius: 6px;
@@ -89,6 +94,11 @@
   --ok-bg: #12331f;
   --ok-ink: #a6e2bb;
   --ok-border: #2f6244;
+  /* 关键字芯片：深色底上提亮到琥珀，暗底 + 亮字 */
+  --kw-ink: #ffc078;
+  --kw-bg: rgba(214, 130, 46, .26);
+  --kw-bg-hover: rgba(233, 155, 70, .44);
+  --kw-line: #c2823c;
   --shadow-card: 4px 4px 0 #04101a;
   --shadow-hover: 5px 5px 0 #04101a;
 }
@@ -253,7 +263,12 @@ kbd {
   font-size: .76rem; color: var(--muted);
 }
 .colophon-sep { margin: 0 .3rem; color: var(--line); }
-.colophon-hint { display: flex; gap: .35rem; align-items: center; }
+.colophon-hint { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
+/* 页脚常驻图例：橙色词 = 可点关键字 */
+.kw-legend {
+  color: var(--kw-ink); background: var(--kw-bg); font-weight: 600;
+  border-bottom: 1px dotted var(--kw-line); border-radius: 3px; padding: 0 3px;
+}
 
 /* ---------------- 首页 ---------------- */
 .hero {
@@ -847,15 +862,32 @@ ol.review { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 }
 
 /* ---------------- 关键字提示 ---------------- */
+/* 正文首现的关键字：暖橙底 + 橙字 + 点线，和青色链接区分，一眼能认出是“可点的词” */
 .kw {
-  font: inherit; color: inherit; background: none; border: 0; padding: 0;
-  border-bottom: 1px dashed currentColor; border-radius: 2px; cursor: help;
+  font: inherit; color: var(--kw-ink); background: var(--kw-bg);
+  border: 0; border-bottom: 1px dotted var(--kw-line);
+  border-radius: 3px; padding: 0 3px; margin: 0 -1px;
+  font-weight: 600; cursor: help;
+  transition: background-color .12s ease, color .12s ease;
 }
-.kw:hover, .kw:focus-visible { color: var(--primary); background: var(--panel-soft); }
-pre.code .kw { border-bottom-color: transparent; }
-pre.code .kw:hover { border-bottom-color: currentColor; background: rgba(143, 216, 200, .12); }
-code.kw-code { cursor: help; border-bottom: 1px dotted var(--line-strong); }
-code.kw-code:hover, code.kw-code:focus-visible { color: var(--primary); border-bottom-color: var(--primary); }
+.kw:hover, .kw:focus-visible {
+  color: var(--kw-ink); background: var(--kw-bg-hover);
+  border-bottom-style: solid; border-bottom-color: var(--kw-ink);
+}
+/* 代码块里语法高亮自己就有颜色，只保留“可点”的手感 */
+pre.code .kw { color: inherit; background: none; padding: 0; margin: 0; font-weight: inherit; border-bottom-color: transparent; }
+pre.code .kw:hover {
+  color: inherit; background: rgba(255, 192, 120, .16);
+  border-bottom: 1px dotted rgba(255, 192, 120, .9);
+}
+/* 行内 code 本身就是关键字时，做成同色系的小芯片 */
+code.kw-code {
+  color: var(--kw-ink); background: var(--kw-bg); cursor: help;
+  border-bottom: 1px dotted var(--kw-line);
+}
+code.kw-code:hover, code.kw-code:focus-visible {
+  color: var(--kw-ink); background: var(--kw-bg-hover); border-bottom-color: var(--kw-ink);
+}
 
 #kw-dialog { width: min(720px, calc(100vw - 32px)); }
 #kw-body { overflow-y: auto; padding-right: 2px; }

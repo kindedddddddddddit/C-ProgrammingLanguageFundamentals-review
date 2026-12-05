@@ -1247,7 +1247,7 @@
       <div class="chapter-head">
         <div class="ch-kicker">KEYWORDS · ${GLOSSARY.length} 个</div>
         <h1>关键字表</h1>
-        <p>C++ 关键字、常用运算符和标准库名字。全站的代码块里，带虚下划线的词都可以点，正文里每个关键字只在第一次出现时标一次。</p>
+        <p>C++ 关键字、常用运算符和标准库名字。正文里每个关键字只在第一次出现时标一次，标出来长这样：<button class="kw" type="button" data-kw="const">const</button>，点一下就能看用法与示例。</p>
       </div>
       <div class="gl-bar">
         <input id="gl-filter" type="search" placeholder="筛选关键字，比如 const、new、return" autocomplete="off" aria-label="筛选关键字">
