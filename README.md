@@ -1,3 +1,11 @@
+> **注意：本仓库已合并，不再更新。**
+>
+> 后续更新与在线阅读 → **[C++ 程序设计语言基础](https://kindedddddddddddit.github.io/kindedit-bupt-learning/c-fundamentals/)** ｜ [合集入口](https://kindedddddddddddit.github.io/kindedit-bupt-learning/)
+>
+> 代码迁至 [kindedit-bupt-learning](https://github.com/kindedddddddddddit/kindedit-bupt-learning) 的 `c-fundamentals` 分支，本仓库内容停留在归档时的快照，仍可 clone 查看。
+
+---
+
 # C++ 程序设计语言基础 · 复习站
 
 > 本仓库来自 **BUPT** 的 **kindedit** 用 AI 整理的相关内容。
